@@ -18,11 +18,21 @@ Our Craft Anything analysis of OpenCode v2.5.1 identified these 32-bit ARMv7 blo
 
 ## Preview
 
+### Full-Screen TUI (OpenCode v2.5.1 parity — Desktop & Termux Mobile)
 ![VictorCode full-screen TUI with OpenCode v2.5.1 parity](./docs/tui-session.png)
+
+| Termux Home (`48×30`) | Termux Session (`48×30`) | Mobile Info Sheet (`^Xb`) | Command Palette (`^P`) |
+| --- | --- | --- | --- |
+| ![VictorCode Mobile TUI Home](./docs/tui-mobile-home.png) | ![VictorCode Mobile TUI Session](./docs/tui-mobile-session.png) | ![VictorCode Mobile Info Sheet](./docs/tui-mobile-sidebar.png) | ![VictorCode Mobile Palette](./docs/tui-mobile-palette.png) |
+
+### Browser / Web UI (OpenCode v2.5.1 OC-2 parity — Dark, Light & Mobile)
+| Home (`1440px` Dark) | Session + Diffs + Todos (`1440px` Dark) | Light Mode (`1440px`) | Phone (`390px`) |
+| --- | --- | --- | --- |
+| ![VictorCode Web UI Home](./docs/web-ui-home.png) | ![VictorCode Web UI Session](./docs/web-ui-session.png) | ![VictorCode Web UI Light](./docs/web-ui-light.png) | ![VictorCode Web UI Mobile](./docs/web-ui-mobile.png) |
 
 ## Features
 
-  - **Interactive Full-Screen TUI** (`victorcode` / `vc`): exact OpenCode-style alternate-buffer (`\x1b[?1049h`) zero-flicker terminal UI written in pure Node.js ESM (0 native addons, mouse-wheel scroll, **desktop + Termux phone portrait responsive**):
+- **Interactive Full-Screen TUI** (`victorcode` / `vc`): exact OpenCode-style alternate-buffer (`\x1b[?1049h`) zero-flicker terminal UI written in pure Node.js ESM (0 native addons, mouse-wheel scroll, **desktop + Termux phone portrait responsive**):
   - **Mobile Termux layout (`< 64` cols & keyboard-open `< 22` rows)**: edge-to-edge flat elevated dialogs (`dialog-v2` style), soft-wrapped syntax-highlighted code blocks (zero horizontal clipping), stacked card fallback for wide Markdown tables, compact `MINI_LOGO` when soft keyboard shrinks rows, always-visible `^P menu` / `tab agent` hints, scroll-back indicator bar, and **`^Xb` Session Info / Sidebar Sheet** (`Context`, `MCP`, `Todos`, `Modified Files +N -M`).
   - **Home screen**: vertically centered block-shadow logo (`tint(bg, fg, 0.25)`), `maxWidth: 75` prompt box with `┃` agent-colored left border & `╹` cap, cycling placeholders, metadata row (`Build · big-pickle opencode free`), footer (`shift+tab agents` | `ctrl+p commands`), bottom status bar (`⊙ X MCP /mcps` | `v1.0.0`).
   - **Session screen**: `┃` bordered user messages, collapsible `Thought` italic Markdown reasoning, **exact OpenCode `InlineTool`/`BlockTool` views** (`→ Read`, `# Wrote` w/ line-numbered syntax highlighting, `← Edit` colored LCS diff w/ `+N -M` & line numbers, `$ shell`, `✱ Glob`, `✱ Grep`, `# Todos [✓]/[•]/[-]/[ ]`, `% WebFetch`, `◈ Web Search`), **real terminal Markdown** (headings, inline code pills, grid tables `┌─┬─┐`, fenced syntax-highlighted code blocks), clean `Agent · model · duration · tok/s` footer, toggleable **42-column right sidebar** (`Context`, `MCP ●`, `Todo`, `Modified Files +N -M`, dismissible `⬖ Getting started`, `dir:branch`).
