@@ -1,0 +1,39 @@
+{
+  "name": "victorcode",
+  "version": "1.0.0",
+  "description": "VictorCode — open-source AI coding agent for 32-bit Android Termux, Linux, macOS, and Windows. Clean pure-Node ESM rebuild inspired by OpenCode (MIT) with zero native dependencies, free-model catalog support, multi-provider streaming, built-in tools, MCP client, interactive TUI, and responsive Web UI.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bageltrade/victorcode.git"
+  },
+  "homepage": "https://github.com/bageltrade/victorcode#readme",
+  "bugs": {
+    "url": "https://github.com/bageltrade/victorcode/issues"
+  },
+  "engines": {
+    "node": ">=18.18.0"
+  },
+  "bin": {
+    "victorcode": "./bin/victorcode.js",
+    "vc": "./bin/victorcode.js"
+  },
+  "scripts": {
+    "start": "node ./bin/victorcode.js",
+    "serve": "node ./bin/victorcode.js serve",
+    "doctor": "node ./bin/victorcode.js doctor",
+    "test": "node --test test/victorcode.test.js"
+  },
+  "keywords": [
+    "ai",
+    "coding-agent",
+    "termux",
+    "armv7",
+    "32-bit",
+    "cli",
+    "tui",
+    "mcp",
+    "opencode"
+  ]
+}

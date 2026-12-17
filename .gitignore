@@ -1,0 +1,23 @@
+# Dependencies & caches
+node_modules/
+.cache/
+.npm/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Secrets & local auth/config (NEVER commit API keys!)
+.env
+.env.*
+auth.json
+*.pem
+*.key
+.victorcode/
+
+# Local test/capture artifacts
+coverage/
+tmp/
+*.tgz
+*.zip

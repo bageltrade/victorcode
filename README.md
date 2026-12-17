@@ -1,0 +1,100 @@
+# VictorCode
+
+**VictorCode** is an open-source, pure-Node.js ESM AI coding agent built as a clean, zero-native-dependency rebuild inspired by [OpenCode](https://github.com/anomalyco/opencode) (MIT License) — specifically engineered to run natively on **32-bit Android Termux (`armv7l` / `armeabi-v7a`)** as well as 64-bit ARM64, Linux, macOS, and Windows.
+
+## Why upstream OpenCode doesn't run on 32-bit Termux — and how VictorCode fixes it
+
+Our Craft Anything analysis of OpenCode v2.5.1 identified these 32-bit ARMv7 blockers:
+- **Bun runtime (`bun@1.4.4`)**: no official 32-bit ARM/Android build.
+- **`@lydell/node-pty`**: ships native binaries only for `x64`/`arm64` on Darwin, Linux, and Windows.
+- **`@opentui/core`**: requires native Zig/Rust terminal libs not published for 32-bit Android.
+- **`cli-rs`**: depends on `opentui` native libs and 30+ compiled tree-sitter C grammars.
+
+**VictorCode removes all of them:**
+- **0 npm dependencies**, **0 native `.node` addons**, **0 Bun**, **0 Rust build needed on your phone**.
+- Runs directly on `pkg install nodejs` (Node.js 18+).
+- Built-in pure-JS `glob` and `grep` (auto-accelerates with `ripgrep` if installed).
+- Works identically on 32-bit ARMv7 phones, ARM64 phones, and desktop machines.
+
+## Preview
+
+![VictorCode full-screen TUI with OpenCode v2.5.1 parity](./docs/tui-session.png)
+
+## Features
+
+- **Interactive Full-Screen TUI** (`victorcode` / `vc`): exact OpenCode-style alternate-buffer (`\x1b[?1049h`) zero-flicker terminal UI written in pure Node.js ESM (0 native addons, mouse-wheel scroll, Termux portrait responsive):
+  - **Home screen**: vertically centered block-shadow logo (`tint(bg, fg, 0.25)`), `maxWidth: 75` prompt box with `┃` agent-colored left border & `╹` cap, cycling placeholders, metadata row (`Build · big-pickle opencode free`), footer (`shift+tab agents` | `ctrl+p commands`), bottom status bar (`⊙ X MCP /mcps` | `v1.0.0`).
+  - **Session screen**: `┃` bordered user messages, collapsible `Thought` italic Markdown reasoning, **exact OpenCode `InlineTool`/`BlockTool` views** (`→ Read`, `# Wrote` w/ line-numbered syntax highlighting, `← Edit` colored LCS diff w/ `+N -M` & line numbers, `$ shell`, `✱ Glob`, `✱ Grep`, `# Todos [✓]/[•]/[-]/[ ]`, `% WebFetch`, `◈ Web Search`), **real terminal Markdown** (headings, inline code pills, grid tables `┌─┬─┐`, fenced syntax-highlighted code blocks), clean `Agent · model · duration · tok/s` footer, toggleable **42-column right sidebar** (`Context`, `MCP ●`, `Todo`, `Modified Files +N -M`, dismissible `⬖ Getting started`, `dir:branch`).
+  - **18 interactive modals & popups**: Command Palette (`ctrl+p`), Which-Key (`ctrl+x`), Sessions (`<leader>l` / `ctrl+o`), Models (`<leader>m`), Free Models, Agents (`<leader>a`), Live-preview Themes picker (`<leader>t` across **36** themes), Status/MCP (`<leader>s`), Connect/Auth, Rename (`ctrl+r`), Find (`<leader>f`), Timeline (`<leader>g`), Diff, Skills, Stats, Help, Permission prompt with colored diff (`y`/`a`/`n`), Question prompt!
+  - **Inline fallback** (`victorcode mini` or non-TTY pipes): matches OpenCode `mini` scrollback mode.
+- **36 Themes** (`data/themes.json`, `src/themes.js`): `victorcode` default + **all 35 OpenCode palettes** (including v2.5.1 `opencode`, `opencode-classic`, `opencode-v1`, `lucent-orng`, `tokyonight`, `catppuccin`, `dracula`, `gruvbox`, `nord`, `one-dark`, `rosepine`, `solarized`, `monokai`, `github`, `matrix`, `vesper`, `zenburn`, etc.) with **50 semantic dark/light tokens** (`background*`, `border*`, `diff*`, `markdown*`, `syntax*`).
+- **Full CLI parity**: `victorcode`, `mini`, `run`, `serve`, `pair`, `api`, `models`, `auth` (`list`/`login`/`logout`/`export`/`import`), `login`, `mcp`, `session` (`list`/`show`/`delete`/`fork`/`rename`/`pin`/`archive`/`export`/`import`/`search`), `agent`, `theme`, `config`, `debug` (`agents`/`config`/`paths`), `service`, `stats`, `acp`, `doctor`, `reload`, `upgrade`, `uninstall --dry-run`, `version`.
+- **Responsive Web UI + REST/SSE API** (`victorcode serve`): offline-capable mobile-first web app on `http://127.0.0.1:4096` (tested at `1440px`, `768px`, and `390px` phone width) with live theme switching, tool cards, reasoning toggle, diffs, undo, and permission banner.
+- **Free & Multi-Provider Model Support (75+ free models bundled)**:
+  - **OpenCode Free catalog** (`models.opencode.ai` live refresh + bundled snapshot of `big-pickle`, `deepseek-v4.1-flash-free`, `muse-spark-1.3-contributor-free`, `glm-5.3-flash-free`, `qwen4-max-free`, `minimax-m3.1-flash-free`, etc.) using the public signed-out key (`public`) when within OpenCode's gateway limits, or your own `OPENCODE_API_KEY`.
+  - **ZenMux Free** (`z-ai/glm-4.7-flash-free`, `z-ai/glm-4.6v-flash-free`).
+  - **OpenRouter `:free` models**, **Google Gemini free tier**, **Groq**, **Cerebras**, **DeepSeek**, **Anthropic**, **OpenAI**, **xAI**, **Mistral**, **Ollama**, **llama.cpp**, **LM Studio**, and any custom OpenAI-compatible/Anthropic-compatible endpoint.
+  - **Honest rate-limit handling**: if OpenCode's gateway returns HTTP `429 FreeUsageLimitError` (for example on a shared IP), VictorCode shows a clear message and never spoofs headers to bypass limits—switch to your own `OPENCODE_API_KEY`, OpenRouter `:free`, Gemini, Groq, or local Ollama/llama.cpp.
+  - **Offline demo backend** (`mock/victorcode-demo`) for testing tool loops and UI without network/keys.
+- **Multi-Protocol Streaming Engine**: pure `fetch` + SSE parsers for **OpenAI Chat Completions**, **OpenAI Responses API**, **Anthropic Messages API**, and **Google Gemini API**.
+- **7 Built-in Agents**: `build` (default), `plan` (read-only except `~/.victorcode/plan/`), `general`, `explore` (read-only search subagent), plus hidden `title`, `summary`, `compaction`, and custom `.victorcode/agents/*.md`.
+- **16 Built-in Tools**: `read`, `write`, `edit`, `patch`, `glob`, `grep`, `shell`, `cd`, `webfetch`, `websearch`, `todo`, `question`, `skill`, `subagent`, `file_diff`, `session_search` + undo snapshots!
+- **Real MCP Client**: JSON-RPC 2.0 over both **stdio** and **HTTP/Streamable** transports (`victorcode mcp add/list/test`).
+- **Permissions Engine**: OpenCode-style `allow`/`ask`/`deny` glob rules, `.env` read protection (allows `.env.example`), interactive `y`/`always`/`n` prompts.
+- **ACP Server** (`victorcode acp`): JSON-RPC stdio server for editor integration.
+- **33 Themes**: `victorcode` default palette + all 32 classic palettes extracted from OpenCode (`tokyonight`, `catppuccin`, `dracula`, `gruvbox`, `nord`, `one-dark`, `rosepine`, `solarized`, `monokai`, `github`, `matrix`, `vesper`, `zenburn`, etc.).
+
+## Install on 32-bit Android Termux
+
+```bash
+pkg update && pkg install -y git nodejs
+# Clone or extract victorcode, then:
+cd victorcode
+chmod +x install-termux.sh
+./install-termux.sh
+```
+
+Or run directly without installing:
+
+```bash
+node ./bin/victorcode.js doctor
+node ./bin/victorcode.js models --free
+node ./bin/victorcode.js
+```
+
+## Quick Commands
+
+```bash
+# Interactive TUI
+victorcode
+
+# Headless single-shot run
+victorcode run "Inspect this repo and explain how it works" --model opencode/big-pickle
+
+# Test tool loop offline (no API key needed)
+victorcode run "list files in this project" --model mock/victorcode-demo
+
+# Start mobile-friendly Web UI (open http://127.0.0.1:4096 in your phone browser)
+victorcode serve --port 4096
+
+# Refresh live free-model catalog from models.opencode.ai
+victorcode models --free --refresh
+
+# Save a free-tier API key (stored with mode 0600)
+victorcode auth login openrouter
+victorcode auth login google
+victorcode auth login groq
+victorcode auth login opencode
+
+# Add an MCP server
+victorcode mcp add myserver node ./my-mcp-server.js
+victorcode mcp test
+```
+
+## Configuration
+
+Layered JSON/JSONC config (global `~/.config/victorcode/victorcode.json` — automatically falls back to `~/.victorcode/victorcode.json` if `~/.config` isn't a directory — plus project `./victorcode.json` or `./opencode.json` compatibility).
+
+## License & Attribution
+
+MIT License. Built as a clean 32-bit Termux-compatible rebuild inspired by [OpenCode](https://github.com/anomalyco/opencode) (Copyright (c) 2025 opencode, MIT License). Free model metadata and theme palettes are adapted from OpenCode's public MIT-licensed catalog/assets.
