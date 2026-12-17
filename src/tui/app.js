@@ -49,35 +49,58 @@ const PLACEHOLDERS_SHELL = ["ls -la", "git status", "pwd"];
 const VARIANTS = ["default", "low", "medium", "high"];
 
 const SLASH_COMMANDS = [
+  // Session (OpenCode v2.5.1 full registry + aliases)
   { name: "new", desc: "Start a new session", shortcut: "ctrl+x n", group: "Session" },
   { name: "sessions", aliases: ["resume", "continue"], desc: "List or switch sessions", shortcut: "ctrl+x l", group: "Session" },
-  { name: "rename", desc: "Rename current session", shortcut: "ctrl+r", group: "Session" },
+  { name: "open", aliases: ["projects", "project"], desc: "Open recent project directory", group: "Session" },
+  { name: "rename", arguments: true, desc: "Rename current session", shortcut: "ctrl+r", group: "Session" },
   { name: "fork", desc: "Fork current session", group: "Session" },
   { name: "compact", desc: "Compact conversation context", shortcut: "ctrl+x c", group: "Session" },
   { name: "undo", desc: "Undo last file edit snapshot", shortcut: "ctrl+x u", group: "Session" },
   { name: "redo", desc: "Redo undone file edit", shortcut: "ctrl+x r", group: "Session" },
   { name: "timeline", desc: "Jump to a message turn", shortcut: "ctrl+x g", group: "Session" },
   { name: "find", desc: "Find text in transcript", shortcut: "ctrl+x f", group: "Session" },
+  { name: "copy", desc: "Copy last assistant reply", group: "Session" },
   { name: "export", desc: "Export session to Markdown file", shortcut: "ctrl+x x", group: "Session" },
   { name: "diff", desc: "Show git / session diff", group: "Session" },
+  { name: "btw", arguments: true, desc: "Ask a quick side note", group: "Session" },
+  { name: "cd", arguments: true, desc: "Change working directory", group: "Session" },
+  { name: "worktrees", aliases: ["wt"], desc: "List git worktrees", group: "Session" },
+  { name: "editor", desc: "Open prompt in $EDITOR", shortcut: "ctrl+x e", group: "Session" },
+  { name: "terminal", aliases: ["sh"], desc: "Toggle shell mode (!)", group: "Session" },
+  { name: "init", desc: "Inspect AGENTS.md instructions", group: "Session" },
+  // Model
   { name: "models", desc: "Switch model (Free, BYOK, Local)", shortcut: "ctrl+x m", group: "Model" },
   { name: "free", desc: "Browse free models catalog (80+)", group: "Model" },
   { name: "refresh", desc: "Refresh live models.opencode.ai catalog", group: "Model" },
   { name: "variants", aliases: ["effort"], desc: "Cycle reasoning effort variant", shortcut: "ctrl+t", group: "Model" },
-  { name: "thinking", desc: "Toggle thinking blocks (show/hide)", group: "View" },
+  // Agent & Skills
   { name: "agents", desc: "Switch agent (build / plan / explore)", shortcut: "ctrl+x a", group: "Agent" },
-  { name: "connect", aliases: ["login", "auth"], desc: "Connect provider API key", group: "System" },
-  { name: "themes", desc: "Switch theme (36 OpenCode + VictorCode)", shortcut: "ctrl+x t", group: "View" },
-  { name: "mode", desc: "Toggle dark / light theme mode", group: "View" },
-  { name: "sidebar", desc: "Toggle right sidebar", shortcut: "ctrl+x b", group: "View" },
-  { name: "mcps", desc: "Show MCP servers & tools", group: "System" },
-  { name: "status", desc: "Show runtime, Termux & MCP status", shortcut: "ctrl+x s", group: "System" },
+  { name: "build", desc: "Switch to Build agent", group: "Agent" },
+  { name: "plan", desc: "Switch to Plan agent (read-only)", group: "Agent" },
+  { name: "explore", desc: "Switch to Explore agent", group: "Agent" },
   { name: "skills", desc: "List or load SKILL.md skills", group: "Agent" },
-  { name: "stats", desc: "Show token & cost statistics", group: "System" },
-  { name: "cd", desc: "Change working directory", group: "Session" },
-  { name: "editor", desc: "Open prompt in $EDITOR", shortcut: "ctrl+x e", group: "Session" },
-  { name: "auto", desc: "Toggle auto-approve permissions", group: "System" },
+  // View
+  { name: "themes", desc: "Switch theme (36 palettes)", shortcut: "ctrl+x t", group: "View" },
+  { name: "mode", desc: "Toggle dark / light theme mode", group: "View" },
+  { name: "thinking", desc: "Toggle thinking blocks (show/hide)", group: "View" },
+  { name: "sidebar", desc: "Toggle sidebar / mobile info sheet", shortcut: "ctrl+x b", group: "View" },
   { name: "clear", desc: "Clear screen / return home", shortcut: "ctrl+l", group: "View" },
+  // System (complete OpenCode v2.5.1 parity)
+  { name: "connect", aliases: ["login", "auth"], desc: "Connect provider API key", group: "System" },
+  { name: "usage", desc: "Show session & provider usage", group: "System" },
+  { name: "stats", desc: "Show token & cost statistics", group: "System" },
+  { name: "mcps", desc: "Show MCP servers & tools", group: "System" },
+  { name: "plugins", desc: "Show MCP plugins & extensions", group: "System" },
+  { name: "status", desc: "Show runtime, Termux & MCP status", shortcut: "ctrl+x s", group: "System" },
+  { name: "settings", aliases: ["config"], desc: "View active config & toggles", group: "System" },
+  { name: "auto", desc: "Toggle auto-approve permissions", group: "System" },
+  { name: "pair", aliases: ["web"], desc: "Show Web UI / phone LAN info", group: "System" },
+  { name: "reload", desc: "Reload config, themes & catalog", group: "System" },
+  { name: "debug", desc: "Show diagnostics & paths", group: "System" },
+  { name: "highlights", desc: "Show VictorCode highlights", group: "System" },
+  { name: "update", aliases: ["upgrade"], desc: "Show update / git pull command", group: "System" },
+  { name: "restart", desc: "Show restart instructions", group: "System" },
   { name: "help", desc: "Show keybinds & commands", group: "System" },
   { name: "exit", aliases: ["quit", "q"], desc: "Quit VictorCode", shortcut: "ctrl+x q", group: "System" },
 ];
@@ -223,26 +246,96 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
       return SLASH_COMMANDS.map((cmd) => ({
         kind: "slash",
         name: cmd.name,
-        insert: `/${cmd.name}`,
+        insert: cmd.arguments ? `/${cmd.name} ` : `/${cmd.name}`,
+        arguments: Boolean(cmd.arguments),
         label: `/${cmd.name}`,
         desc: cmd.desc,
-        score: Math.max(fuzzyScore(q, cmd.name), ...(cmd.aliases || []).map((a) => fuzzyScore(q, a))),
+        shortcut: cmd.shortcut || (cmd.aliases?.length ? cmd.aliases[0] : ""),
+        group: cmd.group,
+        score: Math.max(fuzzyScore(q, cmd.name), ...(cmd.aliases || []).map((a) => fuzzyScore(q, a)), q ? fuzzyScore(q, cmd.desc) - 20 : 0),
       }))
         .filter((x) => !q || x.score >= 0)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 7);
+        .sort((a, b) => (q ? b.score - a.score : 0));
     }
     const atMatch = input.slice(0, cursor).match(/@([^\s@]*)$/);
     if (atMatch) {
       const q = atMatch[1];
-      const files = listWorkspaceFiles(session?.cwd || process.cwd());
-      return files
-        .map((f) => ({ kind: "file", name: f, insert: f, label: `@${f}`, desc: "file", score: fuzzyScore(q, f) }))
+      const cwd = session?.cwd || process.cwd();
+      const agentOpts = listVisibleAgents(config).map((a) => ({
+        kind: "agent",
+        name: a.id,
+        insert: a.id,
+        label: `@${a.id}`,
+        desc: "agent",
+        shortcut: a.mode || "",
+        score: fuzzyScore(q, a.id),
+      }));
+      const skillOpts = discoverSkills(cwd).map((sk) => ({
+        kind: "skill",
+        name: sk.name,
+        insert: sk.name,
+        label: `@${sk.name}`,
+        desc: sk.description || "skill",
+        shortcut: "skill",
+        score: fuzzyScore(q, sk.name),
+      }));
+      const fileOpts = listWorkspaceFiles(cwd).map((f) => ({
+        kind: "file",
+        name: f,
+        insert: f,
+        label: `@${f}`,
+        desc: "file",
+        shortcut: "",
+        score: fuzzyScore(q, f),
+      }));
+      return [...agentOpts, ...skillOpts, ...fileOpts]
         .filter((x) => !q || x.score >= 0)
         .sort((a, b) => b.score - a.score)
-        .slice(0, 7);
+        .slice(0, 40);
     }
     return [];
+  }
+
+  // Shared OpenCode-style scrollable autocomplete popup (shows 10 rows at a time, never drops items!)
+  function renderAutocompleteLines(acItems, width, maxRows, col, bg) {
+    const total = acItems.length;
+    if (!total || maxRows < 2) return [];
+    const visibleCount = Math.min(10, total, Math.max(1, maxRows - 1));
+    const sel = Math.max(0, Math.min(acSelected, total - 1));
+    let start = Math.max(0, sel - Math.floor(visibleCount / 2));
+    if (start + visibleCount > total) start = Math.max(0, total - visibleCount);
+    const slice = acItems.slice(start, start + visibleCount);
+
+    const hdrBg = col.backgroundElement;
+    const kindLbl = acItems[0]?.kind === "slash" ? "Commands" : "Mentions";
+    const hdrL = painter.paint(` ${kindLbl} ${sel + 1}/${total}`, { fg: col.text, bg: hdrBg, bold: true });
+    const hdrRText = width >= 48 ? "↑/↓ · tab · enter " : "↑/↓ · enter ";
+    const hdrR = painter.paint(hdrRText, { fg: col.textMuted, bg: hdrBg });
+    const hGap = Math.max(1, width - stringWidth(hdrL) - stringWidth(hdrR));
+    const out = [padWidth(hdrL + painter.paint(" ".repeat(hGap), { bg: hdrBg }) + hdrR, width, "left", hdrBg, painter)];
+
+    const cmdColW = Math.min(width < 46 ? 13 : 16, Math.max(9, ...slice.map((it) => stringWidth(it.label) + 1)));
+    const showShortcut = width >= 50;
+    slice.forEach((it, idx) => {
+      const absIdx = start + idx;
+      const isSel = absIdx === sel;
+      const rBg = isSel ? col.primary : col.backgroundPanel;
+      const rFg = isSel ? bg : col.text;
+      const dFg = isSel ? bg : col.textMuted;
+      const scText = showShortcut && it.shortcut ? ` ${it.shortcut}` : "";
+      const scW = stringWidth(scText);
+      const descW = Math.max(6, width - cmdColW - 3 - scW);
+      const left =
+        painter.paint(` ${truncateWidth(it.label, cmdColW).padEnd(cmdColW)} `, { fg: rFg, bg: rBg, bold: isSel }) +
+        painter.paint(truncateWidth(it.desc, descW), { fg: dFg, bg: rBg });
+      const gap = Math.max(0, width - stringWidth(left) - scW - (scW ? 1 : 0));
+      const full =
+        left +
+        painter.paint(" ".repeat(gap), { bg: rBg }) +
+        (scW ? painter.paint(`${scText} `, { fg: dFg, bg: rBg }) : "");
+      out.push(padWidth(full, width, "left", rBg, painter));
+    });
+    return out;
   }
 
   // Build styled prompt box lines matching OpenCode component/prompt/index.tsx
@@ -394,21 +487,20 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
       }
     }
 
-    // Draw autocomplete popup cleanly over rows below prompt
+    // Draw scrollable autocomplete popup (above or below prompt — whichever has more room!)
     if (acItems.length) {
       const acLeft = Math.max(0, Math.floor((cols - promptW) / 2));
-      const acStartRow = Math.min(usableRows - acItems.length, topPad + logoLines.length + (logoLines.length ? 1 : 0) + promptLines.length - 1);
-      acItems.forEach((it, i) => {
+      const promptTop = topPad + logoLines.length + (logoLines.length ? 1 : 0);
+      const promptBot = promptTop + promptLines.length - 1;
+      const spaceAbove = promptTop;
+      const spaceBelow = usableRows - promptBot;
+      const placeAbove = spaceAbove >= Math.min(11, acItems.length + 1) || spaceAbove > spaceBelow;
+      const maxRows = Math.max(2, placeAbove ? spaceAbove : spaceBelow);
+      const acLines = renderAutocompleteLines(acItems, promptW, maxRows, col, bg);
+      const acStartRow = placeAbove ? Math.max(0, promptTop - acLines.length) : Math.min(usableRows - acLines.length, promptBot);
+      acLines.forEach((full, i) => {
         const r = acStartRow + i;
         if (r < 0 || r >= usableRows) return;
-        const sel = i === Math.min(acSelected, acItems.length - 1);
-        const rBg = sel ? col.primary : col.backgroundPanel;
-        const rFg = sel ? bg : col.text;
-        const dFg = sel ? bg : col.textMuted;
-        const rowStr =
-          painter.paint(` ${truncateWidth(it.label, 22).padEnd(18)} `, { fg: rFg, bg: rBg, bold: sel }) +
-          painter.paint(truncateWidth(it.desc, promptW - 22), { fg: dFg, bg: rBg });
-        const full = padWidth(rowStr, promptW, "left", rBg, painter);
         lines[r] = padWidth(painter.paint(" ".repeat(acLeft), { bg }) + full, cols, "left", bg, painter);
       });
     }
@@ -857,20 +949,17 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
       mainLines.push(padWidth(painter.paint(" ".repeat(pLeft), { bg }) + pl, mainW, "left", bg, painter));
     }
 
-    // Autocomplete popup just above prompt box
+    // Scrollable OpenCode autocomplete popup anchored directly above prompt box
     const acItems = getAutocompleteItems();
     if (acItems.length) {
-      const acStartRow = Math.max(headerH, rows - promptLines.length - 1 - acItems.length);
-      acItems.forEach((it, i) => {
+      const availAbove = Math.max(2, rows - promptLines.length - 1 - headerH);
+      const acLines = renderAutocompleteLines(acItems, promptW, availAbove, col, bg);
+      const acStartRow = Math.max(headerH, rows - promptLines.length - 1 - acLines.length);
+      acLines.forEach((full, i) => {
         const r = acStartRow + i;
-        const sel = i === Math.min(acSelected, acItems.length - 1);
-        const rBg = sel ? col.primary : col.backgroundPanel;
-        const rFg = sel ? bg : col.text;
-        const dFg = sel ? bg : col.textMuted;
-        const rowStr =
-          painter.paint(` ${truncateWidth(it.label, 22).padEnd(18)} `, { fg: rFg, bg: rBg, bold: sel }) +
-          painter.paint(truncateWidth(it.desc, promptW - 22), { fg: dFg, bg: rBg });
-        mainLines[r] = padWidth(painter.paint(" ".repeat(pLeft), { bg }) + padWidth(rowStr, promptW, "left", rBg, painter), mainW, "left", bg, painter);
+        if (r >= headerH && r < rows) {
+          mainLines[r] = padWidth(painter.paint(" ".repeat(pLeft), { bg }) + full, mainW, "left", bg, painter);
+        }
       });
     }
 
@@ -962,7 +1051,11 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
           category: cmd.group,
           footer: cmd.shortcut || `/${cmd.name}`,
           value: cmd.name,
-          score: Math.max(fuzzyScore(f, cmd.name), fuzzyScore(f, cmd.desc)),
+          score: Math.max(
+            fuzzyScore(f, cmd.name),
+            fuzzyScore(f, cmd.desc),
+            ...(cmd.aliases || []).map((a) => fuzzyScore(f, a)),
+          ),
         }));
         return (f ? list.filter((x) => x.score >= 0).sort((a, b) => b.score - a.score) : list);
       },
@@ -1492,6 +1585,188 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
       lastBranch = gitBranch(target);
       return setToast(`cd -> ${target}`, "success");
     }
+    if (name === "open" || name === "projects" || name === "project") {
+      const dirs = Array.from(new Set([process.cwd(), ...store.list().map((s) => s.cwd).filter(Boolean)]));
+      modal = {
+        type: "select",
+        title: "Projects",
+        filter: "",
+        selected: 0,
+        getItems: () =>
+          dirs.map((d) => ({
+            title: shortDir(d),
+            footer: d === (session?.cwd || process.cwd()) ? "current" : "",
+            active: d === (session?.cwd || process.cwd()),
+            run: () => { ensureSession().cwd = d; store.save(session); lastBranch = gitBranch(d); modal = null; setToast(`Opened ${shortDir(d)}`, "success"); },
+          })),
+      };
+      return render();
+    }
+    if (name === "explore") {
+      activeAgent = "explore";
+      if (session) { session.agent = "explore"; store.save(session); }
+      return setToast("Agent: explore", "success");
+    }
+    if (name === "usage") {
+      const col = c();
+      const gs = store.getGlobalStats();
+      const st = session?.stats || { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+      modal = {
+        type: "info",
+        title: "Usage",
+        lines: [
+          painter.paint("Current session", { fg: col.text, bg: col.backgroundPanel, bold: true }),
+          painter.paint(`  Input/Out: ${(st.inputTokens || 0).toLocaleString()} / ${(st.outputTokens || 0).toLocaleString()}`, { fg: col.textMuted, bg: col.backgroundPanel }),
+          painter.paint(`  Cost:      $${(st.costUsd || 0).toFixed(4)}`, { fg: col.success, bg: col.backgroundPanel }),
+          painter.paint("", { bg: col.backgroundPanel }),
+          painter.paint("All sessions", { fg: col.text, bg: col.backgroundPanel, bold: true }),
+          painter.paint(`  Sessions:  ${gs.sessions}  Turns: ${gs.turns}`, { fg: col.textMuted, bg: col.backgroundPanel }),
+          painter.paint(`  Tokens:    ${gs.inputTokens.toLocaleString()} in / ${gs.outputTokens.toLocaleString()} out`, { fg: col.textMuted, bg: col.backgroundPanel }),
+          painter.paint(`  Total $:   $${gs.costUsd.toFixed(4)}`, { fg: col.success, bg: col.backgroundPanel }),
+        ],
+      };
+      return render();
+    }
+    if (name === "copy") {
+      const last = [...(session?.messages || [])].reverse().find((m) => m.role === "assistant" && m.content);
+      if (!last) return setToast("No assistant reply to copy", "info");
+      const txt = String(last.content);
+      const b64 = Buffer.from(txt, "utf8").toString("base64");
+      process.stdout.write(`\x1b]52;c;${b64}\x07`);
+      for (const [bin, args] of [["termux-clipboard-set", []], ["wl-copy", []], ["xclip", ["-selection", "clipboard"]], ["pbcopy", []]]) {
+        try {
+          const r = spawnSync(bin, args, { input: txt, stdio: ["pipe", "ignore", "ignore"], timeout: 1000 });
+          if (r.status === 0) break;
+        } catch {}
+      }
+      return setToast(`Copied ${txt.length} chars to clipboard`, "success");
+    }
+    if (name === "pair" || name === "web") {
+      const col = c();
+      modal = {
+        type: "info",
+        title: "Web UI & Phone Pairing",
+        lines: [
+          painter.paint("Start the offline OC-2 Web UI server:", { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint("  victorcode serve", { fg: col.primary, bg: col.backgroundPanel, bold: true }),
+          painter.paint("", { bg: col.backgroundPanel }),
+          painter.paint("Open on this phone:", { fg: col.textMuted, bg: col.backgroundPanel }),
+          painter.paint("  http://127.0.0.1:4096", { fg: col.success, bg: col.backgroundPanel }),
+          painter.paint("Get LAN pairing URL:", { fg: col.textMuted, bg: col.backgroundPanel }),
+          painter.paint("  victorcode pair", { fg: col.primary, bg: col.backgroundPanel }),
+        ],
+      };
+      return render();
+    }
+    if (name === "settings" || name === "config") {
+      const col = c();
+      modal = {
+        type: "info",
+        title: "Settings",
+        lines: [
+          painter.paint(`Theme:        ${themeName} (${themeMode})`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`Model:        ${activeModel}`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`Agent:        ${activeAgent}`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`Variant:      ${activeVariant}`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`Thinking:     ${thinkingMode}`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`Auto-approve: ${currentAuto ? "ON" : "OFF"}`, { fg: currentAuto ? col.warning : col.textMuted, bg: col.backgroundPanel }),
+          painter.paint("", { bg: col.backgroundPanel }),
+          painter.paint("Run: victorcode config show", { fg: col.textMuted, bg: col.backgroundPanel }),
+        ],
+      };
+      return render();
+    }
+    if (name === "reload") {
+      theme = getTheme(themeName, themeMode);
+      lastBranch = gitBranch(session?.cwd || process.cwd());
+      return setToast("Reloaded theme & workspace state", "success");
+    }
+    if (name === "debug") {
+      const col = c();
+      modal = {
+        type: "info",
+        title: "Debug Info",
+        lines: [
+          painter.paint(`Version:  ${APP_NAME} v${APP_VERSION}`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`Node:     ${process.version} (${process.platform}/${process.arch})`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`32-bit:   ${is32Bit()}  Termux: ${isTermux()}`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`Viewport: ${process.stdout.columns || 80}x${process.stdout.rows || 24}`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`Commands: ${SLASH_COMMANDS.length} slash · ${listThemes().length} themes`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`Models:   ${getCatalog().models.length} total`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`CWD:      ${shortDir(session?.cwd || process.cwd())}`, { fg: col.textMuted, bg: col.backgroundPanel }),
+        ],
+      };
+      return render();
+    }
+    if (name === "terminal" || name === "sh") {
+      shellMode = true;
+      return render();
+    }
+    if (name === "worktrees" || name === "wt") {
+      const col = c();
+      let lines = [];
+      try {
+        const out = execFileSync("git", ["worktree", "list"], { cwd: session?.cwd || process.cwd(), encoding: "utf8", timeout: 2000 });
+        lines = out.trim().split("\n").map((l) => painter.paint(l, { fg: col.text, bg: col.backgroundPanel }));
+      } catch {
+        lines = [painter.paint("Not a git repository or git unavailable", { fg: col.textMuted, bg: col.backgroundPanel })];
+      }
+      modal = { type: "info", title: "Git Worktrees", lines };
+      return render();
+    }
+    if (name === "plugins") {
+      const col = c();
+      const mcpSt = mcp ? mcp.status() : [];
+      modal = {
+        type: "info",
+        title: "Plugins & MCP",
+        lines: [
+          painter.paint("Built-in tool plugins: 16 (0 native addons)", { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`MCP servers configured: ${mcpSt.length}`, { fg: col.textMuted, bg: col.backgroundPanel }),
+          ...mcpSt.map((s) => painter.paint(`  ${s.connected ? "●" : "○"} ${s.name}`, { fg: s.connected ? col.success : col.textMuted, bg: col.backgroundPanel })),
+        ],
+      };
+      return render();
+    }
+    if (name === "highlights") {
+      const col = c();
+      modal = {
+        type: "info",
+        title: `${APP_NAME} v${APP_VERSION} Highlights`,
+        lines: [
+          painter.paint("• Pure Node.js ESM — 0 npm deps, 32-bit Termux safe", { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint("• OpenCode v2.5.1 TUI + mobile Termux portrait layout", { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint("• OC-2 Browser Web UI (dark/light, diffs, ^K palette)", { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint(`• ${SLASH_COMMANDS.length} slash commands + ${listThemes().length} themes`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint("• ^Xb Mobile Session Info Sheet + soft-wrapped code", { fg: col.text, bg: col.backgroundPanel }),
+        ],
+      };
+      return render();
+    }
+    if (name === "update" || name === "upgrade") {
+      const col = c();
+      modal = {
+        type: "info",
+        title: "Update VictorCode",
+        lines: [
+          painter.paint("Pull latest from GitHub:", { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint("  cd victorcode && git pull origin main", { fg: col.primary, bg: col.backgroundPanel, bold: true }),
+        ],
+      };
+      return render();
+    }
+    if (name === "restart") {
+      return setToast("Quit with ^Xq and run `victorcode -c` to resume", "info");
+    }
+    if (name === "init") {
+      const cwd = session?.cwd || process.cwd();
+      const hits = ["AGENTS.md", "CLAUDE.md", "OPENCODE.md", ".victorcode/instructions.md"].filter((f) => fs.existsSync(path.join(cwd, f)));
+      return setToast(hits.length ? `Loaded: ${hits.join(", ")}` : "No AGENTS.md found in project root", "info");
+    }
+    if (name === "btw") {
+      if (!arg) return setToast("Usage: /btw <quick note or question>", "info");
+      return setToast(`Note: ${truncateWidth(arg, 44)}`, "info");
+    }
     if (name === "editor") {
       const editor = process.env.VISUAL || process.env.EDITOR || "vi";
       const tmpFile = path.join(os.tmpdir(), `victorcode-${Date.now()}.md`);
@@ -1786,11 +2061,14 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
       if (name === "home") { scrollFromBottom = 99999; render(); continue; }
       if (name === "end") { scrollFromBottom = 0; render(); continue; }
 
-      // Autocomplete handling
+      // Autocomplete handling (full scrollable list + pageup/pagedown + arguments support!)
       const ac = getAutocompleteItems();
       if (ac.length) {
         if (name === "up") { acSelected = (acSelected + ac.length - 1) % ac.length; render(); continue; }
         if (name === "down") { acSelected = (acSelected + 1) % ac.length; render(); continue; }
+        if (name === "pageup") { acSelected = Math.max(0, acSelected - 10); render(); continue; }
+        if (name === "pagedown") { acSelected = Math.min(ac.length - 1, acSelected + 10); render(); continue; }
+        if (name === "escape") { input = ""; cursor = 0; acSelected = 0; render(); continue; }
         if (name === "tab") {
           const picked = ac[Math.min(acSelected, ac.length - 1)];
           if (picked.kind === "slash") input = picked.insert;
@@ -1806,6 +2084,10 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
             input = picked.insert;
             cursor = input.length;
             acSelected = 0;
+            if (picked.arguments) {
+              render();
+              continue;
+            }
             void submitPrompt();
             continue;
           }
