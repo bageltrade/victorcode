@@ -97,7 +97,7 @@ test("permission engine enforces glob rules, .env protection, and Plan mode", as
 });
 
 test("tools: write, read, edit, patch, glob, grep, shell, todo, file_diff, undo snapshot", async () => {
-  assert.equal(BUILTIN_TOOL_DEFS.length, 35);
+  assert.equal(BUILTIN_TOOL_DEFS.length, 41);
   const workDir = fs.mkdtempSync(path.join(TMP, "work-"));
   const store = new SessionStore();
   const session = store.create({ cwd: workDir, agent: "build", model: "mock/victorcode-demo" });

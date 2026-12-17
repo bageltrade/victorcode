@@ -23,9 +23,9 @@ const ctx = {
   permissions: { check: async () => ({ allowed: true }) },
 };
 
-test("all 35 OpenCode + Hermes Termux-safe built-in tools are registered", () => {
+test("all 41 OpenCode + Hermes Termux-safe built-in tools are registered", () => {
   const names = new Set(BUILTIN_TOOL_DEFS.map((t) => t.name));
-  assert.equal(BUILTIN_TOOL_DEFS.length, 35);
+  assert.equal(BUILTIN_TOOL_DEFS.length, 41);
   for (const expected of [
     "read", "write", "edit", "patch", "glob", "grep", "shell", "cd",
     "webfetch", "websearch", "todo", "question", "skill", "subagent",
@@ -33,6 +33,7 @@ test("all 35 OpenCode + Hermes Termux-safe built-in tools are registered", () =>
     "process_manage", "execute_code", "artifact", "worktree", "cross_session",
     "classify", "mcp_resource", "set_theme", "kanban", "env_secret",
     "notify", "wait", "tool_search", "trajectory_export", "vision_analyze", "image_generate",
+    "browser_exec", "browser_cdp", "browser_dialog", "browser_vault", "text_to_speech", "machine",
   ]) {
     assert.ok(names.has(expected), `missing tool ${expected}`);
   }

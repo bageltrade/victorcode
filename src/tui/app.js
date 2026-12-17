@@ -15,6 +15,7 @@ import { listJobs } from "../cron.js";
 import { saveTrajectory } from "../trajectory.js";
 import { scanAllSkills } from "../skills-manager.js";
 import { getGatewayStatus } from "../gateway.js";
+import { cdpSession } from "../browser-cdp.js";
 import {
   decrease,
   detectColorMode,
@@ -111,6 +112,7 @@ const SLASH_COMMANDS = [
   { name: "trajectory", aliases: ["traj"], desc: "Export redacted JSONL trajectory", group: "Hermes" },
   { name: "security", aliases: ["scan"], desc: "Run skills-guard security scan", group: "Hermes" },
   { name: "gateway", aliases: ["bots"], desc: "Show Telegram / ntfy / webhook status", group: "Hermes" },
+  { name: "browser", aliases: ["cdp"], desc: "Show Chromium CDP status & Termux ADB hint", group: "Hermes" },
   { name: "help", desc: "Show keybinds & commands", group: "System" },
   { name: "exit", aliases: ["quit", "q"], desc: "Quit VictorCode", shortcut: "ctrl+x q", group: "System" },
 ];
@@ -1723,6 +1725,26 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
           painter.paint(`Webhook Sec:  ${st.inboundWebhook.secretConfigured ? "HMAC enabled" : "open"} (safe tools only)`, { fg: col.text, bg: col.backgroundPanel }),
           painter.paint("", { bg: col.backgroundPanel }),
           painter.paint("Start bot: victorcode gateway start", { fg: col.primary, bg: col.backgroundPanel }),
+        ],
+      };
+      return render();
+    }
+    if (name === "browser" || name === "cdp") {
+      const col = c();
+      const st = cdpSession.status();
+      modal = {
+        type: "info",
+        title: "Chromium CDP (32-bit Termux)",
+        lines: [
+          painter.paint(`Connected:  ${st.connected ? "YES" : "NO"}`, { fg: st.connected ? col.success : col.textMuted, bg: col.backgroundPanel }),
+          painter.paint(`Local bin:  ${st.chromiumBinary || "not found"}`, { fg: st.chromiumBinary ? col.success : col.textMuted, bg: col.backgroundPanel }),
+          painter.paint(`Dialogs:    ${st.pendingDialogs}`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint("", { bg: col.backgroundPanel }),
+          painter.paint("Android Chrome over ADB:", { fg: col.primary, bg: col.backgroundPanel, bold: true }),
+          painter.paint("  adb forward tcp:9222 localabstract:chrome_devtools_remote", { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint("  export BROWSER_CDP_URL=http://127.0.0.1:9222", { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint("Or local Chromium on Termux:", { fg: col.primary, bg: col.backgroundPanel, bold: true }),
+          painter.paint("  pkg install tur-repo && pkg install chromium", { fg: col.text, bg: col.backgroundPanel }),
         ],
       };
       return render();

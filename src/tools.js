@@ -9,6 +9,7 @@ import { buildLearningGraph, createSkill, deleteSkill, editSkill, listSkillsDeta
 import { createJob, listExecutions, listJobs, pauseJob, removeJob, resumeJob, runJobNow } from "./cron.js";
 import { redactSensitiveText, scanThreats } from "./security.js";
 import { EXTRA_TOOL_DEFS, executeExtraTool, hasExtraTool } from "./tools-extra.js";
+import { BROWSER_TOOL_DEFS, executeBrowserTool, hasBrowserTool } from "./browser-cdp.js";
 
 const IGNORED_DIRS = new Set([".git", "node_modules", ".next", "dist", "build", "target", "__pycache__", ".venv", ".cache"]);
 const MAX_OUTPUT = 24000;
@@ -432,6 +433,7 @@ export const BUILTIN_TOOL_DEFS = [
     },
   },
   ...EXTRA_TOOL_DEFS,
+  ...BROWSER_TOOL_DEFS,
 ];
 
 export async function executeTool({
@@ -833,6 +835,9 @@ export async function executeTool({
         if (hasExtraTool(name)) {
           const allToolDefs = [...BUILTIN_TOOL_DEFS, ...(mcp ? mcp.getToolDefs() : [])];
           return executeExtraTool({ name, args, ctx, allToolDefs, truncate });
+        }
+        if (hasBrowserTool(name)) {
+          return executeBrowserTool({ name, args, ctx, truncate });
         }
         return { ok: false, output: `Unknown tool: ${name}` };
       }

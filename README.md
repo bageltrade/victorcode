@@ -112,15 +112,16 @@ Ported from [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-a
 - **Built-in Cron Scheduler**: `cronjob_manage` tool & `victorcode cron list|add|pause|resume|remove|run|logs` — supports intervals (`30m`, `every 2h`), natural phrases (`daily at 9am`, `weekdays at 08:30`), 5-field cron expressions, and one-shot ISO timestamps (no `croniter` dep); auto-runs inside `victorcode serve`.
 - **Redacted Trajectory Export**: `victorcode trajectory export [sessionId] [--out file] [--sharegpt]` and `GET /api/trajectory/:id` — exports OpenAI or ShareGPT JSONL with embedded `<tool_call>` secret redaction.
 - **Pure-Fetch Messaging Gateway & Parallel Worktree Subagents**: `victorcode gateway status|start|notify` (Telegram Bot API long-polling with `TELEGRAM_ALLOWED_CHATS`, `ntfy.sh`, Discord & Slack webhooks, HMAC-verified safe-tools-only `POST /api/webhook`), plus upgraded `subagent` tool supporting parallel `tasks[]` and optional `isolate_worktree: true`.
-- **TUI Slash Commands**: `/memory`, `/cron`, `/trajectory`, `/security`, `/gateway` (54 commands total in the scrollable 10-row `/` popup and `ctrl+p` palette).
+- **TUI Slash Commands**: `/memory`, `/cron`, `/trajectory`, `/security`, `/gateway`, `/browser` (55 commands total in the scrollable 10-row `/` popup and `ctrl+p` palette).
 
-## Built-in Tools (`35` total — OpenCode v2.5.1 + Hermes Agent Termux-Safe Parity)
+## Built-in Tools (`41` total — OpenCode v2.5.1 + Hermes Agent 32-bit Termux Parity)
 
 - **Core coding & files**: `read` (files & dirs), `write`, `edit`, `patch`, `glob`, `grep`, `shell`, `cd`, `file_diff`, `worktree`
 - **Web & search**: `webfetch`, `websearch`, `session_search`, `tool_search`
+- **Browser CDP (zero-dep RFC 6455 WebSocket, 32-bit safe)**: `browser_exec`, `browser_cdp`, `browser_dialog`, `browser_vault` — works with local Termux Chromium (`pkg install tur-repo && pkg install chromium`) OR Android Chrome over ADB (`adb forward tcp:9222 localabstract:chrome_devtools_remote` + `BROWSER_CDP_URL=http://127.0.0.1:9222`)
 - **Planning & memory**: `todo`, `kanban`, `artifact`, `memory`, `skill`, `skill_manage`, `question`
 - **Execution & orchestration**: `subagent` (parallel `tasks[]` + `isolate_worktree`), `process_manage`, `execute_code` (sandboxed JS / optional Python), `cronjob_manage`, `cross_session`, `wait`, `classify`
-- **System, MCP & integrations**: `mcp_resource`, `set_theme`, `env_secret` (names only, never values), `notify`, `trajectory_export`, `vision_analyze` (local PNG/JPEG/GIF metadata + BYOK vision), `image_generate` (BYOK OpenAI-compatible)
+- **System, MCP & integrations**: `mcp_resource`, `set_theme`, `env_secret` (names only, never values), `notify`, `trajectory_export`, `text_to_speech` (`termux-tts-speak` / `espeak-ng` / OpenAI), `machine` (OpenSSH `ssh`/`scp`), `vision_analyze`, `image_generate`
 
 ## Configuration
 

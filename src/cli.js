@@ -17,6 +17,7 @@ import { buildLearningGraph, createSkill, listSkillsDetailed, scanAllSkills } fr
 import { createJob, listExecutions, listJobs, pauseJob, removeJob, resumeJob, runJobNow } from "./cron.js";
 import { exportTrajectoryJsonl, saveTrajectory } from "./trajectory.js";
 import { getGatewayConfig, getGatewayStatus, sendNotification, startTelegramGateway } from "./gateway.js";
+import { cdpSession } from "./browser-cdp.js";
 import { formatSkillScanReport } from "./security.js";
 
 function parseArgs(argv) {
@@ -81,6 +82,7 @@ Usage:
   victorcode cron <cmd>            list | add <schedule> <prompt> | pause | resume | remove | run | logs
   victorcode trajectory <cmd>      export [sessionId] [--out file] [--sharegpt]
   victorcode gateway <cmd>         status | start | notify <message>
+  victorcode browser <cmd>         status | connect <cdpUrl> | launch [--port] | tabs | close
   victorcode config <cmd>          show | path | set <key> <value>
   victorcode debug <cmd>           agents | config | paths
   victorcode service <cmd>         status | start | stop info
@@ -695,6 +697,26 @@ export async function main(argv = []) {
         });
       } else {
         console.log(JSON.stringify(getGatewayStatus(process.env, config), null, 2));
+      }
+      return;
+    }
+
+    case "browser": {
+      const sub = rest[0] || "status";
+      if (sub === "connect") {
+        console.log(JSON.stringify(await cdpSession.connect(rest[1]), null, 2));
+      } else if (sub === "launch") {
+        console.log(JSON.stringify(await cdpSession.launch({ port: Number(flags.port || 9222), headless: flags.headful ? false : true }), null, 2));
+      } else if (sub === "tabs") {
+        await cdpSession.ensureConnected(config);
+        const list = cdpSession.httpBase
+          ? await cdpSession._fetchJson(`${cdpSession.httpBase}/json/list`)
+          : (await cdpSession.send("Target.getTargets")).targetInfos || [];
+        console.log(JSON.stringify(list, null, 2));
+      } else if (sub === "close") {
+        console.log(JSON.stringify(await cdpSession.close(), null, 2));
+      } else {
+        console.log(JSON.stringify(cdpSession.status(), null, 2));
       }
       return;
     }
