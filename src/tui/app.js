@@ -10,6 +10,11 @@ import { getTheme, listThemes } from "../themes.js";
 import { loadAuth, saveAuthEntry, saveGlobalConfig } from "../config.js";
 import { discoverSkills, executeTool } from "../tools.js";
 import { runAgentTurn } from "../agent-loop.js";
+import { loadMemoryStore } from "../memory.js";
+import { listJobs } from "../cron.js";
+import { saveTrajectory } from "../trajectory.js";
+import { scanAllSkills } from "../skills-manager.js";
+import { getGatewayStatus } from "../gateway.js";
 import {
   decrease,
   detectColorMode,
@@ -101,6 +106,11 @@ const SLASH_COMMANDS = [
   { name: "highlights", desc: "Show VictorCode highlights", group: "System" },
   { name: "update", aliases: ["upgrade"], desc: "Show update / git pull command", group: "System" },
   { name: "restart", desc: "Show restart instructions", group: "System" },
+  { name: "memory", aliases: ["mem"], desc: "View persistent MEMORY.md & USER.md", group: "Hermes" },
+  { name: "cron", aliases: ["schedule", "jobs"], desc: "List scheduled automation jobs", group: "Hermes" },
+  { name: "trajectory", aliases: ["traj"], desc: "Export redacted JSONL trajectory", group: "Hermes" },
+  { name: "security", aliases: ["scan"], desc: "Run skills-guard security scan", group: "Hermes" },
+  { name: "gateway", aliases: ["bots"], desc: "Show Telegram / ntfy / webhook status", group: "Hermes" },
   { name: "help", desc: "Show keybinds & commands", group: "System" },
   { name: "exit", aliases: ["quit", "q"], desc: "Quit VictorCode", shortcut: "ctrl+x q", group: "System" },
 ];
@@ -1640,6 +1650,82 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
         } catch {}
       }
       return setToast(`Copied ${txt.length} chars to clipboard`, "success");
+    }
+    if (name === "memory" || name === "mem") {
+      const col = c();
+      const mem = loadMemoryStore(config).list();
+      const maxW = Math.max(22, Math.min(60, (process.stdout.columns || 66) - 14));
+      const wrapRow = (prefix, text) => {
+        const words = String(text || "").split(/\s+/);
+        const out = [];
+        let line = prefix;
+        for (const w of words) {
+          if (line.length + w.length + 1 > maxW && line.trim() !== prefix.trim()) {
+            out.push(line);
+            line = " ".repeat(prefix.length) + w;
+          } else {
+            line += (line.endsWith(" ") ? "" : " ") + w;
+          }
+        }
+        if (line.trim()) out.push(line);
+        return out.map((l) => painter.paint(l, { fg: col.text, bg: col.backgroundPanel }));
+      };
+      const rows = [
+        painter.paint(`MEMORY.md (${mem.memory.chars}/${mem.memory.limit} chars)`, { fg: col.primary, bg: col.backgroundPanel, bold: true }),
+        ...(mem.memory.entries.length
+          ? mem.memory.entries.flatMap((e, i) => wrapRow(`  ${i + 1}. `, e))
+          : [painter.paint("  (empty)", { fg: col.textMuted, bg: col.backgroundPanel })]),
+        painter.paint("", { bg: col.backgroundPanel }),
+        painter.paint(`USER.md (${mem.user.chars}/${mem.user.limit} chars)`, { fg: col.primary, bg: col.backgroundPanel, bold: true }),
+        ...(mem.user.entries.length
+          ? mem.user.entries.flatMap((e, i) => wrapRow(`  ${i + 1}. `, e))
+          : [painter.paint("  (empty)", { fg: col.textMuted, bg: col.backgroundPanel })]),
+        painter.paint("", { bg: col.backgroundPanel }),
+        painter.paint("CLI: victorcode memory add <memory|user> <text>", { fg: col.textMuted, bg: col.backgroundPanel }),
+      ];
+      modal = { type: "info", title: "Curated Memory (Hermes)", lines: rows };
+      return render();
+    }
+    if (name === "cron" || name === "schedule" || name === "jobs") {
+      const col = c();
+      const jobs = listJobs();
+      const rows = jobs.length
+        ? jobs.map((j) => painter.paint(`${j.id} [${j.paused ? "paused" : "active"}] ${j.parsed?.display || j.schedule} — ${j.prompt.slice(0, 40)}`, { fg: col.text, bg: col.backgroundPanel }))
+        : [painter.paint("No cron jobs scheduled.", { fg: col.textMuted, bg: col.backgroundPanel }), painter.paint('CLI: victorcode cron add "daily at 9am" "..."', { fg: col.primary, bg: col.backgroundPanel })];
+      modal = { type: "info", title: `Cron Jobs (${jobs.length})`, lines: rows };
+      return render();
+    }
+    if (name === "trajectory" || name === "traj") {
+      if (!session) return setToast("No active session to export", "warning");
+      const r = saveTrajectory(session);
+      return setToast(`Saved redacted trajectory: ${r.path}`, "success");
+    }
+    if (name === "security" || name === "scan") {
+      const col = c();
+      const results = scanAllSkills(cwd);
+      const rows = results.length
+        ? results.map((r) => painter.paint(`${r.skillName}: ${r.verdict} (${r.findings.length} finding(s))`, { fg: r.verdict === "safe" ? col.success : r.verdict === "caution" ? col.warning : col.error, bg: col.backgroundPanel }))
+        : [painter.paint("No skills found to scan — threat guard & redaction are active.", { fg: col.success, bg: col.backgroundPanel })];
+      modal = { type: "info", title: "Skills Guard Security Scan", lines: rows };
+      return render();
+    }
+    if (name === "gateway" || name === "bots") {
+      const col = c();
+      const st = getGatewayStatus(process.env, config);
+      modal = {
+        type: "info",
+        title: "Messaging Gateway (Hermes)",
+        lines: [
+          painter.paint(`Telegram Bot: ${st.telegram.configured ? "configured" : "not set"} (${st.telegram.allowedChats} allowed)`, { fg: st.telegram.configured ? col.success : col.textMuted, bg: col.backgroundPanel }),
+          painter.paint(`ntfy.sh:      ${st.ntfy.configured ? st.ntfy.topic : "not set"}`, { fg: st.ntfy.configured ? col.success : col.textMuted, bg: col.backgroundPanel }),
+          painter.paint(`Discord Hook: ${st.discordWebhook.configured ? "configured" : "not set"}`, { fg: st.discordWebhook.configured ? col.success : col.textMuted, bg: col.backgroundPanel }),
+          painter.paint(`Slack Hook:   ${st.slackWebhook.configured ? "configured" : "not set"}`, { fg: st.slackWebhook.configured ? col.success : col.textMuted, bg: col.backgroundPanel }),
+          painter.paint(`Webhook Sec:  ${st.inboundWebhook.secretConfigured ? "HMAC enabled" : "open"} (safe tools only)`, { fg: col.text, bg: col.backgroundPanel }),
+          painter.paint("", { bg: col.backgroundPanel }),
+          painter.paint("Start bot: victorcode gateway start", { fg: col.primary, bg: col.backgroundPanel }),
+        ],
+      };
+      return render();
     }
     if (name === "pair" || name === "web") {
       const col = c();

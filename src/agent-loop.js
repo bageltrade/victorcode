@@ -3,12 +3,19 @@ import { discoverInstructions } from "./config.js";
 import { PermissionManager } from "./permissions.js";
 import { generateCompletion } from "./providers.js";
 import { BUILTIN_TOOL_DEFS, executeTool } from "./tools.js";
+import { loadMemoryStore } from "./memory.js";
+import { RepetitionGuard, REPETITION_LOOP_INTERRUPTED } from "./security.js";
+import { saveTrajectory } from "./trajectory.js";
 
 function buildSystemPrompt(agent, session, instructions, config) {
   const parts = [agent.system || ""];
   parts.push(
     `\nEnvironment:\n- Working directory: ${session.cwd}\n- Platform: ${process.platform} (${process.arch})\n- Date: ${new Date().toISOString().slice(0, 10)}`
   );
+  // Frozen session-start curated memory snapshot (prefix cache stays intact mid-session)
+  if (session.memorySnapshot?.block) {
+    parts.push(`\n${session.memorySnapshot.block}`);
+  }
   if (session.todos?.length) {
     parts.push(`\nCurrent Todo List:\n${session.todos.map((t) => `- [${t.status}] ${t.content}`).join("\n")}`);
   }
@@ -53,10 +60,19 @@ export async function runAgentTurn({
   onEvent = null,
   signal = null,
   depth = 0,
+  allowedTools = null,
 }) {
   const agents = loadAgents(config, session.cwd);
   const agent = agents[session.agent] || agents.build;
   const instructions = discoverInstructions(session.cwd);
+  // Capture frozen MEMORY.md + USER.md snapshot once per session (Hermes prefix-cache invariant)
+  if (!session.memorySnapshot) {
+    try {
+      session.memorySnapshot = loadMemoryStore(config).createFrozenSnapshot();
+    } catch {
+      session.memorySnapshot = { capturedAt: new Date().toISOString(), memory: "", user: "", block: "" };
+    }
+  }
   const permissions = new PermissionManager({
     configPermissions: config.permission,
     agentPermissions: agent.permissions,
@@ -80,19 +96,23 @@ export async function runAgentTurn({
   const mcpTools = mcp ? mcp.getToolDefs() : [];
   const allTools = [...BUILTIN_TOOL_DEFS, ...mcpTools];
   // Only offer tools permitted for this agent (keeps Plan/Explore crisp and saves tokens!)
-  const visibleTools = allTools.filter((t) => permissions.evaluate(t.name.startsWith("mcp_") ? "mcp" : t.name, "*") !== "deny" || t.name === "edit" || t.name === "write");
+  const allowSet = Array.isArray(allowedTools) ? new Set(allowedTools) : null;
+  const visibleTools = allTools.filter((t) => {
+    if (allowSet && !allowSet.has(t.name)) return false;
+    return permissions.evaluate(t.name.startsWith("mcp_") ? "mcp" : t.name, "*") !== "deny" || t.name === "edit" || t.name === "write";
+  });
 
   const maxSteps = Math.max(1, Number(config.maxSteps || 30));
   const recentToolSigs = [];
   let finalText = "";
 
-  const runSubagent = async ({ agent: subAgentId, prompt: subPrompt }) => {
+  const runSubagent = async ({ agent: subAgentId, prompt: subPrompt, cwd: subCwd = null }) => {
     if (depth >= 2) return "Subagent depth limit reached (max 2).";
     const child = store.create({
       title: `[${subAgentId}] ${subPrompt.slice(0, 32)}`,
       agent: subAgentId,
       model: session.model,
-      cwd: session.cwd,
+      cwd: subCwd || session.cwd,
       parentId: session.id,
     });
     const out = await runAgentTurn({
@@ -108,6 +128,7 @@ export async function runAgentTurn({
       onEvent: (e) => onEvent?.({ ...e, subagent: subAgentId }),
       signal,
       depth: depth + 1,
+      allowedTools,
     });
     return out.text || "(subagent returned no text)";
   };
@@ -125,17 +146,46 @@ export async function runAgentTurn({
     onEvent?.({ type: "step_start", step: step + 1, agent: agent.id, model: session.model });
 
     const t0 = Date.now();
-    const completion = await generateCompletion({
-      modelRef: session.model,
-      system,
-      messages: workingMessages,
-      tools: visibleTools,
-      config,
-      auth,
-      cwd: session.cwd,
-      signal,
-      onDelta: (delta) => onEvent?.({ type: "delta", kind: delta.type, text: delta.text }),
-    });
+    const repGuard = new RepetitionGuard();
+    const stepAbort = new AbortController();
+    const onOuterAbort = () => stepAbort.abort();
+    if (signal) {
+      if (signal.aborted) stepAbort.abort();
+      else signal.addEventListener("abort", onOuterAbort, { once: true });
+    }
+    let completion;
+    try {
+      completion = await generateCompletion({
+        modelRef: session.model,
+        system,
+        messages: workingMessages,
+        tools: visibleTools,
+        config,
+        auth,
+        cwd: session.cwd,
+        signal: stepAbort.signal,
+        onDelta: (delta) => {
+          if (delta.type === "text" && config.repetitionGuard !== false && repGuard.feed(delta.text)) {
+            stepAbort.abort();
+            return;
+          }
+          onEvent?.({ type: "delta", kind: delta.type, text: delta.text });
+        },
+      });
+    } catch (err) {
+      if (repGuard.tripped) {
+        completion = { text: REPETITION_LOOP_INTERRUPTED, reasoning: "", toolCalls: [], usage: {}, model: { ref: session.model } };
+      } else {
+        throw err;
+      }
+    } finally {
+      if (signal) signal.removeEventListener("abort", onOuterAbort);
+    }
+    if (repGuard.tripped) {
+      completion.text = REPETITION_LOOP_INTERRUPTED;
+      completion.toolCalls = [];
+      onEvent?.({ type: "warning", message: REPETITION_LOOP_INTERRUPTED });
+    }
     const durationMs = Math.max(1, Date.now() - t0);
     const outTok = completion.usage?.outputTokens || 0;
     const tps = durationMs >= 100 && outTok > 0 ? Number((outTok / (durationMs / 1000)).toFixed(1)) : 0;
@@ -186,7 +236,7 @@ export async function runAgentTurn({
         result = await executeTool({
           name: tc.name,
           args: tc.arguments,
-          ctx: { session, store, permissions, mcp, askUser, runSubagent, signal },
+          ctx: { session, store, permissions, mcp, askUser, runSubagent, signal, config },
         });
       }
 
@@ -204,6 +254,9 @@ export async function runAgentTurn({
     }
   }
 
+  if (config.saveTrajectories) {
+    try { saveTrajectory(session); } catch { /* ignore */ }
+  }
   onEvent?.({ type: "done", text: finalText, stats: session.stats });
   return { text: finalText, session };
 }

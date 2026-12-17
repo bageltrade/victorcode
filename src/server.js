@@ -9,20 +9,28 @@ import { getTheme, listThemes } from "./themes.js";
 import { runAgentTurn } from "./agent-loop.js";
 import { executeTool } from "./tools.js";
 import { renderWebUiHtml } from "./web-ui.js";
+import { loadMemoryStore } from "./memory.js";
+import { buildLearningGraph, listSkillsDetailed, scanAllSkills } from "./skills-manager.js";
+import { createJob, CronScheduler, listExecutions, listJobs, pauseJob, removeJob, resumeJob, runJobNow } from "./cron.js";
+import { exportTrajectoryJsonl } from "./trajectory.js";
+import { getGatewayConfig, getGatewayStatus, sendNotification, verifyWebhookSignature, WEBHOOK_SAFE_TOOLS } from "./gateway.js";
 
-function readBody(req) {
+function readRawBody(req) {
   return new Promise((resolve, reject) => {
     let data = "";
     req.on("data", (c) => {
       data += c.toString("utf8");
       if (data.length > 5 * 1024 * 1024) reject(new Error("Body too large"));
     });
-    req.on("end", () => {
-      if (!data.trim()) return resolve({});
-      try { resolve(JSON.parse(data)); } catch { reject(new Error("Invalid JSON body")); }
-    });
+    req.on("end", () => resolve(data));
     req.on("error", reject);
   });
+}
+
+async function readBody(req) {
+  const data = await readRawBody(req);
+  if (!data.trim()) return {};
+  try { return JSON.parse(data); } catch { throw new Error("Invalid JSON body"); }
 }
 
 function sendJson(res, status, payload) {
@@ -142,8 +150,86 @@ export function startServer({
 
       if (pathname === "/api/command" && method === "GET") {
         return sendJson(res, 200, {
-          commands: ["help", "build", "plan", "agent", "model", "free", "refresh", "theme", "new", "sessions", "fork", "undo", "diff", "todos", "mcp", "stats", "export"],
+          commands: ["help", "build", "plan", "agent", "model", "free", "refresh", "theme", "new", "sessions", "fork", "undo", "diff", "todos", "mcp", "stats", "export", "memory", "cron", "trajectory", "security", "gateway"],
         });
+      }
+
+      // Hermes Agent REST endpoints (Memory, Skills Guard & Graph, Cron, Trajectory, Gateway & Safe Webhook)
+      if (pathname === "/api/memory" && method === "GET") {
+        return sendJson(res, 200, loadMemoryStore(config).list());
+      }
+      if (pathname === "/api/memory" && method === "POST") {
+        const body = await readBody(req);
+        const mem = loadMemoryStore(config);
+        const target = body.target === "user" ? "user" : "memory";
+        let r;
+        if (body.action === "remove") r = mem.remove(target, body.old_text || body.content);
+        else if (body.action === "patch") r = mem.patch(target, body.old_text, body.new_text);
+        else r = mem.add(target, body.content);
+        return sendJson(res, r.success ? 200 : 400, r);
+      }
+
+      if (pathname === "/api/skills" && method === "GET") {
+        return sendJson(res, 200, { skills: listSkillsDetailed(process.cwd()) });
+      }
+      if (pathname === "/api/skills/graph" && method === "GET") {
+        return sendJson(res, 200, buildLearningGraph(process.cwd(), config));
+      }
+      if (pathname === "/api/skills/scan" && method === "GET") {
+        return sendJson(res, 200, { results: scanAllSkills(process.cwd()) });
+      }
+
+      if (pathname === "/api/cron" && method === "GET") {
+        return sendJson(res, 200, { jobs: listJobs(), executions: listExecutions(30) });
+      }
+      if (pathname === "/api/cron" && method === "POST") {
+        const body = await readBody(req);
+        const job = createJob({ name: body.name, schedule: body.schedule, prompt: body.prompt, deliver: body.deliver || "local", cwd: body.cwd || process.cwd() });
+        return sendJson(res, 201, job);
+      }
+      const cronMatch = pathname.match(/^\/api\/cron\/([^/]+)(?:\/([^/]+))?$/);
+      if (cronMatch) {
+        const [, cid, csub] = cronMatch;
+        if (!csub && method === "DELETE") return sendJson(res, 200, { removed: removeJob(cid) });
+        if (csub === "pause" && method === "POST") return sendJson(res, 200, pauseJob(cid) || { error: "not found" });
+        if (csub === "resume" && method === "POST") return sendJson(res, 200, resumeJob(cid) || { error: "not found" });
+        if (csub === "run" && method === "POST") {
+          const r = await runJobNow(cid, async (job) => {
+            const s = store.create({ title: `[cron] ${job.name}`, agent: config.defaultAgent || "build", model: config.defaultModel || "opencode/big-pickle", cwd: job.cwd || process.cwd() });
+            const out = await runAgentTurn({ session: s, userPrompt: job.prompt, store, config, auth, mcp, autoApprove: false });
+            if (job.deliver && job.deliver !== "local") await sendNotification(out.text, { target: job.deliver, title: `Cron: ${job.name}`, config });
+            return out;
+          });
+          return sendJson(res, r.ok ? 200 : 500, r);
+        }
+      }
+
+      const trajMatch = pathname.match(/^\/api\/trajectory\/([^/]+)$/);
+      if (trajMatch && method === "GET") {
+        const s = store.get(trajMatch[1]);
+        if (!s) return sendJson(res, 404, { error: "Session not found" });
+        const fmt = urlObj.searchParams.get("format") === "sharegpt" ? "sharegpt" : "openai";
+        res.writeHead(200, { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" });
+        return res.end(exportTrajectoryJsonl(s, { format: fmt }));
+      }
+
+      if (pathname === "/api/gateway/status" && method === "GET") {
+        return sendJson(res, 200, getGatewayStatus(process.env, config));
+      }
+
+      if (pathname === "/api/webhook" && method === "POST") {
+        const raw = await readRawBody(req);
+        const gwCfg = getGatewayConfig(process.env, config);
+        if (gwCfg.webhookSecret && !verifyWebhookSignature(raw, req.headers["x-hub-signature-256"], gwCfg.webhookSecret)) {
+          return sendJson(res, 401, { error: "Invalid webhook signature" });
+        }
+        const body = raw.trim() ? JSON.parse(raw) : {};
+        const prompt = String(body.prompt || body.text || body.message || "").trim();
+        if (!prompt) return sendJson(res, 400, { error: "prompt/text/message required" });
+        const s = store.create({ title: `[webhook] ${prompt.slice(0, 32)}`, agent: "explore", model: config.defaultModel || "opencode/big-pickle", cwd: process.cwd() });
+        // Untrusted webhook payloads only get read/web tools (Hermes _HERMES_WEBHOOK_SAFE_TOOLS)
+        const out = await runAgentTurn({ session: s, userPrompt: prompt, store, config, auth, mcp, autoApprove: false, allowedTools: WEBHOOK_SAFE_TOOLS });
+        return sendJson(res, 200, { sessionId: s.id, text: out.text, safeTools: WEBHOOK_SAFE_TOOLS });
       }
 
       if (pathname === "/api/fs/list" && method === "GET") {
@@ -268,12 +354,25 @@ export function startServer({
     }
   });
 
+  const scheduler = new CronScheduler({
+    intervalMs: 30_000,
+    runner: async (job) => {
+      const s = store.create({ title: `[cron] ${job.name}`, agent: config.defaultAgent || "build", model: config.defaultModel || "opencode/big-pickle", cwd: job.cwd || process.cwd() });
+      const out = await runAgentTurn({ session: s, userPrompt: job.prompt, store, config, auth, mcp, autoApprove: false });
+      if (job.deliver && job.deliver !== "local") await sendNotification(out.text, { target: job.deliver, title: `Cron: ${job.name}`, config });
+      broadcast({ type: "cron_ran", jobId: job.id, name: job.name, ok: true });
+      return out;
+    },
+  });
+  server.on("close", () => scheduler.stop());
+
   return new Promise((resolve, reject) => {
     server.on("error", reject);
     server.listen(port, host, () => {
+      scheduler.start();
       const addr = server.address();
       const actualPort = typeof addr === "object" && addr ? addr.port : port;
-      resolve({ server, host, port: actualPort, url: `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${actualPort}` });
+      resolve({ server, scheduler, host, port: actualPort, url: `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${actualPort}` });
     });
   });
 }

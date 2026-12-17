@@ -12,6 +12,12 @@ import { McpManager } from "./mcp.js";
 import { runAgentTurn } from "./agent-loop.js";
 import { startTui } from "./tui.js";
 import { startServer } from "./server.js";
+import { getMemoryFilePath, loadMemoryStore } from "./memory.js";
+import { buildLearningGraph, createSkill, listSkillsDetailed, scanAllSkills } from "./skills-manager.js";
+import { createJob, listExecutions, listJobs, pauseJob, removeJob, resumeJob, runJobNow } from "./cron.js";
+import { exportTrajectoryJsonl, saveTrajectory } from "./trajectory.js";
+import { getGatewayConfig, getGatewayStatus, sendNotification, startTelegramGateway } from "./gateway.js";
+import { formatSkillScanReport } from "./security.js";
 
 function parseArgs(argv) {
   const positionals = [];
@@ -70,6 +76,11 @@ Usage:
   victorcode session <cmd>         list | show | delete | fork | rename | pin | export | import | search
   victorcode agent <cmd>           list | show <id>
   victorcode theme <cmd>           list | set <name> | preview <name>
+  victorcode memory <cmd>          list | add <memory|user> <text> | remove <memory|user> <match> | path
+  victorcode skills <cmd>          list | scan | graph | create <name> <desc> <body>
+  victorcode cron <cmd>            list | add <schedule> <prompt> | pause | resume | remove | run | logs
+  victorcode trajectory <cmd>      export [sessionId] [--out file] [--sharegpt]
+  victorcode gateway <cmd>         status | start | notify <message>
   victorcode config <cmd>          show | path | set <key> <value>
   victorcode debug <cmd>           agents | config | paths
   victorcode service <cmd>         status | start | stop info
@@ -538,6 +549,152 @@ export async function main(argv = []) {
           console.log(`${tag} ${id}: ${msg}`);
         }
         console.log(styler.success("healthy"));
+      }
+      return;
+    }
+
+    case "memory": {
+      const mem = loadMemoryStore(config);
+      const sub = rest[0] || "list";
+      if (sub === "path") {
+        console.log(`memory: ${getMemoryFilePath("memory")}\nuser:   ${getMemoryFilePath("user")}`);
+      } else if (sub === "add") {
+        const target = rest[1] === "user" ? "user" : "memory";
+        const content = rest[1] === "user" || rest[1] === "memory" ? rest.slice(2).join(" ") : rest.slice(1).join(" ");
+        const r = mem.add(target, content);
+        if (!r.success) throw new Error(r.error);
+        console.log(styler.success(`Saved to ${target} (${r.chars}/${r.limit} chars, ${r.entries} entries)`));
+      } else if (sub === "remove" || sub === "rm") {
+        const target = rest[1] === "user" ? "user" : "memory";
+        const needle = rest[1] === "user" || rest[1] === "memory" ? rest.slice(2).join(" ") : rest.slice(1).join(" ");
+        const r = mem.remove(target, needle);
+        if (!r.success) throw new Error(r.error);
+        console.log(styler.success(`Removed from ${target} (${r.chars}/${r.limit} chars)`));
+      } else {
+        const data = mem.list();
+        if (flags.format === "json") console.log(JSON.stringify(data, null, 2));
+        else {
+          for (const t of ["memory", "user"]) {
+            console.log(styler.bold(`${t.toUpperCase()} (${data[t].chars}/${data[t].limit} chars) — ${data[t].path}`));
+            console.log(data[t].entries.length ? data[t].entries.map((e, i) => `  ${i + 1}. ${e}`).join("\n") : "  (empty)");
+          }
+        }
+      }
+      return;
+    }
+
+    case "skills": {
+      const sub = rest[0] || "list";
+      if (sub === "scan") {
+        const results = scanAllSkills(process.cwd());
+        if (flags.format === "json") console.log(JSON.stringify(results, null, 2));
+        else if (!results.length) console.log("No skills found to scan.");
+        else results.forEach((r) => console.log(formatSkillScanReport(r)));
+      } else if (sub === "graph") {
+        console.log(JSON.stringify(buildLearningGraph(process.cwd(), config), null, 2));
+      } else if (sub === "create") {
+        const [name, description, ...bodyParts] = rest.slice(1);
+        const r = createSkill({ name, description, content: bodyParts.join(" "), scope: flags.project ? "project" : "user", cwd: process.cwd() });
+        if (!r.ok) throw new Error(r.error);
+        console.log(styler.success(`Created skill "${r.name}" -> ${r.path} (scan=${r.scan.verdict})`));
+      } else {
+        const list = listSkillsDetailed(process.cwd());
+        if (flags.format === "json") console.log(JSON.stringify(list, null, 2));
+        else if (!list.length) console.log("No skills found. Create one with: victorcode skills create <name> <desc> <body>");
+        else list.forEach((s) => console.log(`  ${s.name} [${s.source}, uses=${s.useCount}] — ${s.description}`));
+      }
+      return;
+    }
+
+    case "cron": {
+      const sub = rest[0] || "list";
+      if (sub === "add" || sub === "create") {
+        const schedule = rest[1];
+        const prompt = rest.slice(2).join(" ");
+        const job = createJob({ name: flags.name || "", schedule, prompt, deliver: flags.deliver || "local", cwd: process.cwd() });
+        console.log(styler.success(`Created cron job ${job.id} (${job.parsed.display}) — next run: ${job.nextRunAt}`));
+      } else if (sub === "pause") {
+        const j = pauseJob(rest[1]);
+        if (!j) throw new Error(`Job not found: ${rest[1]}`);
+        console.log(styler.success(`Paused ${j.id}`));
+      } else if (sub === "resume") {
+        const j = resumeJob(rest[1]);
+        if (!j) throw new Error(`Job not found: ${rest[1]}`);
+        console.log(styler.success(`Resumed ${j.id} — next run: ${j.nextRunAt}`));
+      } else if (sub === "remove" || sub === "rm") {
+        if (!removeJob(rest[1])) throw new Error(`Job not found: ${rest[1]}`);
+        console.log(styler.success(`Removed ${rest[1]}`));
+      } else if (sub === "logs") {
+        console.log(JSON.stringify(listExecutions(40), null, 2));
+      } else if (sub === "run") {
+        const r = await runJobNow(rest[1], async (job) => {
+          const s = store.create({ title: `[cron] ${job.name}`, agent: config.defaultAgent || "build", model: config.defaultModel || "opencode/big-pickle", cwd: job.cwd || process.cwd() });
+          const out = await runAgentTurn({ session: s, userPrompt: job.prompt, store, config, auth, autoApprove: Boolean(flags.yes || flags.auto) });
+          if (job.deliver && job.deliver !== "local") await sendNotification(out.text, { target: job.deliver, title: `Cron: ${job.name}`, config });
+          return out;
+        });
+        console.log(JSON.stringify(r, null, 2));
+      } else {
+        const jobs = listJobs();
+        if (flags.format === "json") console.log(JSON.stringify(jobs, null, 2));
+        else if (!jobs.length) console.log("No cron jobs scheduled. Add one with: victorcode cron add \"daily at 9am\" \"Summarize git status\"");
+        else jobs.forEach((j) => console.log(`  ${j.id} [${j.paused ? "paused" : "active"}] ${j.parsed?.display || j.schedule} next=${j.nextRunAt || "-"} — ${j.prompt.slice(0, 60)}`));
+      }
+      return;
+    }
+
+    case "trajectory": {
+      const sub = rest[0] || "export";
+      if (sub === "export") {
+        const sid = rest[1] || store.list()[0]?.id;
+        const s = sid ? store.get(sid) : null;
+        if (!s) throw new Error("No session found to export.");
+        const fmt = flags.sharegpt ? "sharegpt" : "openai";
+        if (flags.out) {
+          const r = saveTrajectory(s, String(flags.out), { format: fmt });
+          console.log(styler.success(`Exported redacted trajectory -> ${r.path} (${r.bytes} bytes)`));
+        } else {
+          process.stdout.write(exportTrajectoryJsonl(s, { format: fmt }));
+        }
+      }
+      return;
+    }
+
+    case "gateway": {
+      const sub = rest[0] || "status";
+      if (sub === "notify") {
+        const res = await sendNotification(rest.slice(1).join(" "), { target: flags.target || "all", title: flags.title || "VictorCode", config });
+        console.log(JSON.stringify(res, null, 2));
+      } else if (sub === "start") {
+        const gwCfg = getGatewayConfig(process.env, config);
+        if (!gwCfg.telegramToken) throw new Error("Set TELEGRAM_BOT_TOKEN (and optionally TELEGRAM_ALLOWED_CHATS) to start the Telegram gateway.");
+        const chatSessions = new Map();
+        const ac = new AbortController();
+        process.on("SIGINT", () => ac.abort());
+        await startTelegramGateway({
+          token: gwCfg.telegramToken,
+          allowedChats: gwCfg.telegramAllowedChats,
+          config,
+          signal: ac.signal,
+          onMessage: async ({ chatId, text }) => {
+            if (text === "/new") {
+              chatSessions.delete(chatId);
+              return "Started fresh session.";
+            }
+            if (text === "/status") {
+              return `VictorCode v${APP_VERSION} · model=${config.defaultModel} · ${process.platform}/${process.arch}`;
+            }
+            let s = chatSessions.get(chatId) ? store.get(chatSessions.get(chatId)) : null;
+            if (!s) {
+              s = store.create({ title: `[tg] ${chatId}`, agent: config.defaultAgent || "build", model: config.defaultModel || "opencode/big-pickle", cwd: process.cwd() });
+              chatSessions.set(chatId, s.id);
+            }
+            const out = await runAgentTurn({ session: s, userPrompt: text, store, config, auth, autoApprove: Boolean(flags.yes || flags.auto) });
+            return out.text || "(no response)";
+          },
+        });
+      } else {
+        console.log(JSON.stringify(getGatewayStatus(process.env, config), null, 2));
       }
       return;
     }

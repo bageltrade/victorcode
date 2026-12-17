@@ -102,10 +102,22 @@ victorcode mcp add myserver node ./my-mcp-server.js
 victorcode mcp test
 ```
 
+## Hermes Agent Capabilities (Zero-Dep, 32-bit Termux Safe)
+
+Ported from [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-agent) (MIT) with **zero npm dependencies** and **zero native addons**:
+
+- **Curated Persistent Memory (`MEMORY.md` + `USER.md`)**: `memory` tool & `victorcode memory list|add|remove|path` — §-delimited character-capped stores (2200 / 1375 chars), drift `.bak` guard, strict threat scanning, injected as a **frozen session-start snapshot** so prompt caching stays intact.
+- **Self-Improving Skills & Security Scanner**: `skill_manage` tool & `victorcode skills list|scan|graph|create` — create/edit/patch/delete `SKILL.md` files, usage tracking, learning graph linking skills and memory, and `skills-guard-v18` static scanning with trust tiers.
+- **Threat Guard, Secret Redaction & Repetition-Loop Guard**: Chunked prompt-injection / exfil scanning (with negated-`forget` masking), credential/token/DB-URL/header redaction on tool outputs & trajectories, and streaming runaway repetition interruption inside `agent-loop.js`.
+- **Built-in Cron Scheduler**: `cronjob_manage` tool & `victorcode cron list|add|pause|resume|remove|run|logs` — supports intervals (`30m`, `every 2h`), natural phrases (`daily at 9am`, `weekdays at 08:30`), 5-field cron expressions, and one-shot ISO timestamps (no `croniter` dep); auto-runs inside `victorcode serve`.
+- **Redacted Trajectory Export**: `victorcode trajectory export [sessionId] [--out file] [--sharegpt]` and `GET /api/trajectory/:id` — exports OpenAI or ShareGPT JSONL with embedded `<tool_call>` secret redaction.
+- **Pure-Fetch Messaging Gateway & Parallel Worktree Subagents**: `victorcode gateway status|start|notify` (Telegram Bot API long-polling with `TELEGRAM_ALLOWED_CHATS`, `ntfy.sh`, Discord & Slack webhooks, HMAC-verified safe-tools-only `POST /api/webhook`), plus upgraded `subagent` tool supporting parallel `tasks[]` and optional `isolate_worktree: true`.
+- **TUI Slash Commands**: `/memory`, `/cron`, `/trajectory`, `/security`, `/gateway` (54 commands total in the scrollable 10-row `/` popup and `ctrl+p` palette).
+
 ## Configuration
 
 Layered JSON/JSONC config (global `~/.config/victorcode/victorcode.json` — automatically falls back to `~/.victorcode/victorcode.json` if `~/.config` isn't a directory — plus project `./victorcode.json` or `./opencode.json` compatibility).
 
 ## License & Attribution
 
-MIT License. Built as a clean 32-bit Termux-compatible rebuild inspired by [OpenCode](https://github.com/anomalyco/opencode) (Copyright (c) 2025 opencode, MIT License). Free model metadata and theme palettes are adapted from OpenCode's public MIT-licensed catalog/assets.
+MIT License. Built as a clean 32-bit Termux-compatible rebuild inspired by [OpenCode](https://github.com/anomalyco/opencode) (MIT License) and [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT License, Nous Research). Free model metadata and theme palettes are adapted from OpenCode's public MIT-licensed catalog/assets.
