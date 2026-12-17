@@ -200,3 +200,21 @@ test("machine status & text_to_speech handle missing binaries cleanly", async ()
   const tts = await executeTool({ name: "text_to_speech", args: { text: "hello", provider: "local" }, ctx });
   assert.equal(typeof tts.ok, "boolean");
 });
+
+test("live Chromium launch() connects with keepProc=true when a local binary is present", async (t) => {
+  const { findChromiumBinary } = await import("../src/browser-cdp.js");
+  const bin = findChromiumBinary();
+  if (!bin) return t.skip("No local Chromium binary installed");
+  const store = new SessionStore();
+  const session = store.create({ cwd: tmpBase });
+  const ctx = { session, store, config: {}, permissions: { check: async () => ({ allowed: true }) } };
+  try {
+    const st = await cdpSession.launch({ port: 9341, headless: true, url: "data:text/html,<title>KeepProc</title><h1>OK</h1>" });
+    assert.equal(st.connected, true);
+    assert.ok(st.launchedPid > 0);
+    const ver = JSON.parse((await executeTool({ name: "browser_cdp", args: { method: "Browser.getVersion" }, ctx })).output);
+    assert.ok(ver.product);
+  } finally {
+    await cdpSession.close();
+  }
+});

@@ -64,6 +64,19 @@ export function findChromiumBinary(env = process.env) {
   for (const p of pathCandidates) {
     try { if (fs.existsSync(p)) return p; } catch { /* ignore */ }
   }
+  // Auto-discover Playwright-managed Chromium installs (sandboxes, CI, dev boxes)
+  for (const pwRoot of ["/opt/playwright/browsers", path.join(env.HOME || "", ".cache", "ms-playwright")]) {
+    try {
+      if (!pwRoot || !fs.existsSync(pwRoot)) continue;
+      const dirs = fs.readdirSync(pwRoot).filter((d) => d.startsWith("chromium-")).sort().reverse();
+      for (const d of dirs) {
+        for (const rel of ["chrome-linux64/chrome", "chrome-linux/chrome", "chrome-mac/Chromium.app/Contents/MacOS/Chromium", "chrome-win/chrome.exe"]) {
+          const cand = path.join(pwRoot, d, rel);
+          if (fs.existsSync(cand)) return cand;
+        }
+      }
+    } catch { /* ignore */ }
+  }
   for (const bin of ["chromium", "chromium-browser", "google-chrome", "google-chrome-stable"]) {
     try {
       const cmd = process.platform === "win32" ? "where" : "which";
@@ -270,7 +283,7 @@ class CdpSessionManager {
       launchedPid: this.proc?.pid || null,
       pendingDialogs: this.dialogs.length,
       chromiumBinary: findChromiumBinary(),
-      termuxHint: "On 32-bit Termux: install Chromium (pkg install tur-repo && pkg install chromium) OR forward Android Chrome via ADB: adb forward tcp:9222 localabstract:chrome_devtools_remote and set BROWSER_CDP_URL=http://127.0.0.1:9222",
+      termuxHint: "No ADB needed: run `bash install-termux.sh --with-browser` (installs tur-repo + chromium), OR set BROWSER_CDP_URL=http://<remote-host>:9222. Pure-JS webfetch/websearch work without any browser.",
     };
   }
 
@@ -280,8 +293,13 @@ class CdpSessionManager {
     return res.json();
   }
 
-  async connect(endpointUrl, { timeoutMs = 10_000 } = {}) {
-    await this.close();
+  async connect(endpointUrl, { timeoutMs = 10_000, keepProc = false } = {}) {
+    if (keepProc) {
+      if (this.ws) { try { this.ws.close(); } catch { /* ignore */ } this.ws = null; }
+      this.dialogs = [];
+    } else {
+      await this.close();
+    }
     const raw = String(endpointUrl || process.env.BROWSER_CDP_URL || process.env.CDP_URL || "").trim();
     if (!raw) throw new Error("No CDP URL supplied (set BROWSER_CDP_URL, CDP_URL, or pass url).");
 
@@ -331,10 +349,10 @@ class CdpSessionManager {
     const bin = binary || findChromiumBinary();
     if (!bin) {
       throw new Error(
-        "No Chromium/Chrome binary found locally. On 32-bit Termux, either:\n" +
-        "  1. Forward Android Chrome over ADB: adb forward tcp:9222 localabstract:chrome_devtools_remote && set BROWSER_CDP_URL=http://127.0.0.1:9222\n" +
-        "  2. Install Chromium: pkg install tur-repo && pkg install chromium\n" +
-        "  3. Point to a remote CDP host with browser_exec(action='connect', url='http://host:9222')",
+        "No Chromium/Chrome binary found locally. Without ADB, you can:\n" +
+        "  1. Install Termux Chromium: bash install-termux.sh --with-browser (or: pkg install tur-repo && pkg install chromium)\n" +
+        "  2. Connect to a remote Chromium CDP endpoint: export BROWSER_CDP_URL=http://<host>:9222\n" +
+        "  3. Use built-in zero-browser webfetch / websearch tools (always available)",
       );
     }
     this.userDataDir = path.join(getDataDir(), `cdp-profile-${process.pid}`);
@@ -361,7 +379,7 @@ class CdpSessionManager {
     while (Date.now() < deadline) {
       try {
         await this._fetchJson(`${base}/json/version`);
-        return await this.connect(base);
+        return await this.connect(base, { keepProc: true });
       } catch (e) {
         lastErr = e;
         await new Promise((r) => setTimeout(r, 250));
