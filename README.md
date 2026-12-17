@@ -114,6 +114,14 @@ Ported from [NousResearch/hermes-agent](https://github.com/NousResearch/hermes-a
 - **Pure-Fetch Messaging Gateway & Parallel Worktree Subagents**: `victorcode gateway status|start|notify` (Telegram Bot API long-polling with `TELEGRAM_ALLOWED_CHATS`, `ntfy.sh`, Discord & Slack webhooks, HMAC-verified safe-tools-only `POST /api/webhook`), plus upgraded `subagent` tool supporting parallel `tasks[]` and optional `isolate_worktree: true`.
 - **TUI Slash Commands**: `/memory`, `/cron`, `/trajectory`, `/security`, `/gateway` (54 commands total in the scrollable 10-row `/` popup and `ctrl+p` palette).
 
+## Built-in Tools (`35` total — OpenCode v2.5.1 + Hermes Agent Termux-Safe Parity)
+
+- **Core coding & files**: `read` (files & dirs), `write`, `edit`, `patch`, `glob`, `grep`, `shell`, `cd`, `file_diff`, `worktree`
+- **Web & search**: `webfetch`, `websearch`, `session_search`, `tool_search`
+- **Planning & memory**: `todo`, `kanban`, `artifact`, `memory`, `skill`, `skill_manage`, `question`
+- **Execution & orchestration**: `subagent` (parallel `tasks[]` + `isolate_worktree`), `process_manage`, `execute_code` (sandboxed JS / optional Python), `cronjob_manage`, `cross_session`, `wait`, `classify`
+- **System, MCP & integrations**: `mcp_resource`, `set_theme`, `env_secret` (names only, never values), `notify`, `trajectory_export`, `vision_analyze` (local PNG/JPEG/GIF metadata + BYOK vision), `image_generate` (BYOK OpenAI-compatible)
+
 ## Configuration
 
 Layered JSON/JSONC config (global `~/.config/victorcode/victorcode.json` — automatically falls back to `~/.victorcode/victorcode.json` if `~/.config` isn't a directory — plus project `./victorcode.json` or `./opencode.json` compatibility).

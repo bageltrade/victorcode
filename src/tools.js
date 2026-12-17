@@ -8,6 +8,7 @@ import { loadMemoryStore } from "./memory.js";
 import { buildLearningGraph, createSkill, deleteSkill, editSkill, listSkillsDetailed, patchSkill, recordSkillUsage } from "./skills-manager.js";
 import { createJob, listExecutions, listJobs, pauseJob, removeJob, resumeJob, runJobNow } from "./cron.js";
 import { redactSensitiveText, scanThreats } from "./security.js";
+import { EXTRA_TOOL_DEFS, executeExtraTool, hasExtraTool } from "./tools-extra.js";
 
 const IGNORED_DIRS = new Set([".git", "node_modules", ".next", "dist", "build", "target", "__pycache__", ".venv", ".cache"]);
 const MAX_OUTPUT = 24000;
@@ -430,6 +431,7 @@ export const BUILTIN_TOOL_DEFS = [
       required: ["query"],
     },
   },
+  ...EXTRA_TOOL_DEFS,
 ];
 
 export async function executeTool({
@@ -827,8 +829,13 @@ export async function executeTool({
         return { ok: true, output: hits.length ? JSON.stringify(hits, null, 2) : "No matching sessions." };
       }
 
-      default:
+      default: {
+        if (hasExtraTool(name)) {
+          const allToolDefs = [...BUILTIN_TOOL_DEFS, ...(mcp ? mcp.getToolDefs() : [])];
+          return executeExtraTool({ name, args, ctx, allToolDefs, truncate });
+        }
         return { ok: false, output: `Unknown tool: ${name}` };
+      }
     }
   } catch (err) {
     return { ok: false, output: `Tool "${name}" failed: ${err.message}` };
