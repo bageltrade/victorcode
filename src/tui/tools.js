@@ -36,6 +36,10 @@ export function canonicalTool(name = "") {
 export function computeDiff(oldText = "", newText = "") {
   const a = String(oldText ?? "").replace(/\r\n/g, "\n").split("\n");
   const b = String(newText ?? "").replace(/\r\n/g, "\n").split("\n");
+  if (a.length > 1 && a[a.length - 1] === "" && b.length > 1 && b[b.length - 1] === "") {
+    a.pop();
+    b.pop();
+  }
   if (a.length * b.length > 68000) {
     // Fallback linear diff for huge files (memory-safe on 32-bit Termux)
     const rows = [];
@@ -175,20 +179,22 @@ export function renderUnifiedPatch(diffText, innerW, filePath, colors, painter, 
  */
 export function renderBlockTool({ title, titleMeta = "", bodyLines = [], error = "", borderColor = null, colors, painter, width }) {
   const { paint } = painter;
+  const mobile = width < 56;
   const panelBg = colors.backgroundPanel;
   const boxW = Math.max(20, width);
-  const innerW = Math.max(10, boxW - 5); // "┃" + "  " + content + "  "
+  const sidePad = mobile ? 1 : 2;
+  const innerW = Math.max(10, boxW - 1 - sidePad * 2);
   const bar = paint("┃", { fg: borderColor || colors.background });
-  const padL = paint("  ", { bg: panelBg });
-  const padR = paint("  ", { bg: panelBg });
+  const padL = paint(" ".repeat(sidePad), { bg: panelBg });
+  const padR = paint(" ".repeat(sidePad), { bg: panelBg });
   const row = (content) => bar + padL + fillBg(content, innerW, panelBg, painter) + padR;
   const out = [];
-  out.push(row(""));
+  if (!mobile) out.push(row(""));
   if (title) {
     const titleStr = paint(truncAnsi(title, innerW - visWidth(titleMeta) - 1), { fg: colors.textMuted, bg: panelBg }) +
       (titleMeta ? paint(` ${titleMeta}`, { fg: colors.textMuted, dim: true, bg: panelBg }) : "");
     out.push(row(titleStr));
-    if (bodyLines.length || error) out.push(row(""));
+    if (!mobile && (bodyLines.length || error)) out.push(row(""));
   }
   for (const bl of bodyLines) {
     out.push(row(bl));
@@ -198,22 +204,23 @@ export function renderBlockTool({ title, titleMeta = "", bodyLines = [], error =
       out.push(row(paint(el, { fg: colors.error, bg: panelBg })));
     }
   }
-  out.push(row(""));
+  if (!mobile) out.push(row(""));
   return out;
 }
 
 /**
- * Exact OpenCode InlineToolRow (paddingLeft=3, icon width=2).
+ * Exact OpenCode InlineToolRow (paddingLeft=3 desktop, paddingLeft=1 mobile Termux).
  */
 export function renderInlineTool({ icon, label, statusText = "", failed = false, running = false, spinnerIdx = 0, colors, painter, width }) {
   const { paint } = painter;
-  const maxW = Math.max(12, width - 5);
+  const padLeft = width < 56 ? " " : "   ";
+  const maxW = Math.max(12, width - padLeft.length - 2);
   const glyph = running ? SPINNER_FRAMES[spinnerIdx % SPINNER_FRAMES.length] : icon;
   const fg = failed ? colors.error : colors.textMuted;
   const iconCol = failed ? colors.error : running ? colors.primary : colors.textMuted;
   const tail = statusText ? paint(` ${statusText}`, { fg: failed ? colors.error : colors.textMuted, dim: true }) : "";
   const textW = Math.max(6, maxW - visWidth(statusText) - (statusText ? 1 : 0));
-  return `   ${paint(glyph, { fg: iconCol })} ${paint(truncAnsi(label, textW), { fg })}${tail}`;
+  return `${padLeft}${paint(glyph, { fg: iconCol })} ${paint(truncAnsi(label, textW), { fg })}${tail}`;
 }
 
 /**

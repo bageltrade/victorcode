@@ -246,21 +246,22 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
   }
 
   // Build styled prompt box lines matching OpenCode component/prompt/index.tsx
-  function buildPromptLines(width, isHome) {
+  // Mobile-tuned for Termux portrait phones (compact side pad, soft-keyboard height guard, always-visible menu hint)
+  function buildPromptLines(width, isHome, rows = 30) {
     const col = c();
     const borderCol = agentColor(activeAgent);
     const boxBg = col.backgroundPanel;
-    const innerW = Math.max(12, width - 5); // "┃" + "  " + inner + "  "
+    const isMobile = width < 56;
+    const isShort = rows < 23;
+    const sidePad = isMobile ? 1 : 2;
+    const innerW = Math.max(12, width - 1 - sidePad * 2);
     const lines = [];
     const bar = painter.paint("┃", { fg: borderCol, bg: boxBg });
-    const pRow = (content) =>
-      bar +
-      painter.paint("  ", { bg: boxBg }) +
-      fillBg(content, innerW, boxBg, painter) +
-      painter.paint("  ", { bg: boxBg });
+    const sp = painter.paint(" ".repeat(sidePad), { bg: boxBg });
+    const pRow = (content) => bar + sp + fillBg(content, innerW, boxBg, painter) + sp;
 
-    // Top padding row inside prompt box (paddingTop=1)
-    lines.push(pRow(""));
+    // Top padding row inside prompt box (collapsed when Termux soft keyboard shrinks rows!)
+    if (!isShort) lines.push(pRow(""));
 
     // Input text (or placeholder)
     const phList = shellMode ? PLACEHOLDERS_SHELL : PLACEHOLDERS_NORMAL;
@@ -286,8 +287,8 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
     }
     lines.push(pRow(displayLine));
 
-    // Spacer line between textarea & metadata row (paddingTop=1)
-    lines.push(pRow(""));
+    // Spacer line between textarea & metadata row (collapsed on short keyboard-open panes)
+    if (!isShort) lines.push(pRow(""));
 
     // Exact OpenCode PromptMetadataRow inside prompt box
     let metaStr;
@@ -305,12 +306,14 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
             painter.paint(activeVariant, { fg: col.warning, bg: boxBg, bold: true })
           : "";
       const freeTag = mod.free ? painter.paint(" free", { fg: col.success, bg: boxBg }) : "";
+      const showProv = width >= 46;
+      const modelDisp = width < 40 ? truncateWidth(mod.id, Math.max(10, innerW - agentLabel.length - 10)) : mod.id;
       metaStr =
         painter.paint(agentLabel, { fg: borderCol, bg: boxBg, bold: true }) +
         autoTag +
         painter.paint(" · ", { fg: col.textMuted, bg: boxBg }) +
-        painter.paint(mod.id, { fg: col.text, bg: boxBg }) +
-        painter.paint(` ${mod.providerID}`, { fg: col.textMuted, bg: boxBg }) +
+        painter.paint(modelDisp, { fg: col.text, bg: boxBg }) +
+        (showProv ? painter.paint(` ${mod.providerID}`, { fg: col.textMuted, bg: boxBg }) : "") +
         freeTag +
         varTag;
     }
@@ -322,7 +325,7 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
         painter.paint("▀".repeat(Math.max(1, width - 1)), { fg: boxBg, bg: col.background }),
     );
 
-    // Exact OpenCode PromptFooter underneath prompt box
+    // Exact OpenCode PromptFooter underneath prompt box (compact & always shows menu shortcut on phones!)
     const spin = busy ? painter.paint(`${SPINNER_FRAMES[spinnerIdx]} `, { fg: borderCol, bg: col.background }) : "";
     let leftFoot;
     if (shellMode) {
@@ -333,39 +336,42 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
       leftFoot =
         spin +
         painter.paint("esc ", { fg: col.text, bg: col.background }) +
-        painter.paint("interrupt", { fg: col.textMuted, bg: col.background });
+        painter.paint(width < 44 ? "stop" : "interrupt", { fg: col.textMuted, bg: col.background });
     } else if (!isHome && session?.stats && (session.stats.inputTokens + session.stats.outputTokens > 0 || session.stats.costUsd > 0)) {
       const tok = session.stats.inputTokens + session.stats.outputTokens;
       const pct = Math.min(100, Math.round((tok / (resolveModel(activeModel, { config, auth }).context || 200000)) * 100));
-      leftFoot = painter.paint(`${tok.toLocaleString()} (${pct}%) · $${(session.stats.costUsd || 0).toFixed(4)}`, { fg: col.textMuted, bg: col.background });
+      leftFoot = painter.paint(
+        width < 44 ? `${(tok / 1000).toFixed(1)}k (${pct}%)` : `${tok.toLocaleString()} (${pct}%) · $${(session.stats.costUsd || 0).toFixed(4)}`,
+        { fg: col.textMuted, bg: col.background },
+      );
     } else if (!isHome) {
-      leftFoot = painter.paint(truncateWidth(shortDir(session?.cwd || process.cwd()), Math.max(12, width - 20)), { fg: col.textMuted, bg: col.background });
+      leftFoot = painter.paint(truncateWidth(shortDir(session?.cwd || process.cwd()), Math.max(10, width - 16)), { fg: col.textMuted, bg: col.background });
     } else {
       leftFoot =
-        painter.paint("shift+tab ", { fg: col.text, bg: col.background }) +
-        painter.paint("agents", { fg: col.textMuted, bg: col.background });
+        painter.paint(width < 44 ? "tab " : "shift+tab ", { fg: col.text, bg: col.background }) +
+        painter.paint(width < 44 ? "agent" : "agents", { fg: col.textMuted, bg: col.background });
     }
-    const rightFoot =
-      !shellMode && width >= 44
-        ? painter.paint("ctrl+p ", { fg: col.text, bg: col.background }) +
-          painter.paint("commands", { fg: col.textMuted, bg: col.background })
-        : "";
+    const rightFoot = !shellMode
+      ? width < 44
+        ? painter.paint("^P ", { fg: col.text, bg: col.background }) + painter.paint("menu", { fg: col.textMuted, bg: col.background })
+        : painter.paint("ctrl+p ", { fg: col.text, bg: col.background }) + painter.paint("commands", { fg: col.textMuted, bg: col.background })
+      : "";
     const footGap = Math.max(1, width - stringWidth(leftFoot) - stringWidth(rightFoot));
     lines.push(leftFoot + painter.paint(" ".repeat(footGap), { bg: col.background }) + rightFoot);
 
     return lines;
   }
 
-  // Exact OpenCode Home route (routes/home.tsx)
+  // Exact OpenCode Home route (routes/home.tsx) — mobile portrait & soft-keyboard friendly
   function renderHome(cols, rows) {
     const col = c();
     const bg = col.background;
     const logoLines = renderLogoLines(cols, rows, col, painter);
-    const promptW = Math.max(24, Math.min(75, cols - (cols < 44 ? 2 : 4)));
-    const promptLines = buildPromptLines(promptW, true);
+    const promptW = Math.max(24, Math.min(75, cols - (cols < 56 ? 2 : 4)));
+    const promptLines = buildPromptLines(promptW, true, rows);
     const acItems = getAutocompleteItems();
-    const showFooter = rows >= 14 && cols >= 44;
-    const usableRows = showFooter ? rows - 2 : rows;
+    const showFooter = rows >= 12;
+    const usableRows = showFooter ? rows - (rows < 18 ? 1 : 2) : rows;
 
     const centerBlock = [
       ...logoLines,
@@ -407,10 +413,11 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
       });
     }
 
-    // Exact OpenCode Home Footer (feature-plugins/home/footer.tsx)
+    // Exact OpenCode Home Footer (feature-plugins/home/footer.tsx) — compact on Termux phones too!
     if (showFooter) {
-      lines.push(painter.paint(" ".repeat(cols), { bg }));
+      if (rows >= 18) lines.push(painter.paint(" ".repeat(cols), { bg }));
       const mcpSt = mcp ? mcp.status() : [];
+      const padF = cols < 52 ? 1 : 2;
       let leftPart = "";
       if (mcpSt.length) {
         const failed = mcpSt.filter((s) => s.error).length;
@@ -418,7 +425,7 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
         if (failed) {
           leftPart =
             painter.paint("⊙ ", { fg: col.error, bg }) +
-            painter.paint(`${failed} MCP failed`, { fg: col.text, bg }) +
+            painter.paint(`${failed} MCP err`, { fg: col.text, bg }) +
             (cols >= 64 ? painter.paint(" /mcps", { fg: col.textMuted, bg }) : "");
         } else {
           leftPart =
@@ -427,13 +434,16 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
             (cols >= 64 ? painter.paint(" /mcps", { fg: col.textMuted, bg }) : "");
         }
       } else {
-        leftPart = painter.paint(truncateWidth(shortDir(session?.cwd || process.cwd()), cols - 20), { fg: col.textMuted, bg });
+        leftPart = painter.paint(truncateWidth(shortDir(session?.cwd || process.cwd()), Math.max(10, cols - 16)), { fg: col.textMuted, bg });
       }
-      const rightPart = cols >= 64 ? painter.paint(`v${APP_VERSION}${is32Bit() ? " · 32-bit" : ""}${isTermux() ? " Termux" : ""}`, { fg: col.textMuted, bg }) : "";
-      const gap = Math.max(1, cols - 4 - stringWidth(leftPart) - stringWidth(rightPart));
+      const rightPart =
+        cols >= 64
+          ? painter.paint(`v${APP_VERSION}${is32Bit() ? " · 32-bit" : ""}${isTermux() ? " Termux" : ""}`, { fg: col.textMuted, bg })
+          : painter.paint(`v${APP_VERSION}${is32Bit() ? " 32b" : ""}`, { fg: col.textMuted, bg });
+      const gap = Math.max(1, cols - padF * 2 - stringWidth(leftPart) - stringWidth(rightPart));
       lines.push(
         padWidth(
-          painter.paint("  ", { bg }) + leftPart + painter.paint(" ".repeat(gap), { bg }) + rightPart + painter.paint("  ", { bg }),
+          painter.paint(" ".repeat(padF), { bg }) + leftPart + painter.paint(" ".repeat(gap), { bg }) + rightPart + painter.paint(" ".repeat(padF), { bg }),
           cols,
           "left",
           bg,
@@ -474,13 +484,16 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
   }
 
   // Exact OpenCode Transcript Builder (routes/session/index.tsx + message-parts.tsx)
+  // Mobile-tuned: reclaims 4-6 extra columns on narrow Termux phones (< 56 cols)!
   function buildTranscriptLines(width) {
     const col = c();
     const bg = col.background;
     const panel = col.backgroundPanel;
     const cwd = session?.cwd || process.cwd();
-    const padL = width < 44 ? 1 : 2;
-    const padR = width < 44 ? 1 : 2;
+    const isMob = width < 56;
+    const padL = isMob ? 1 : 2;
+    const padR = isMob ? 1 : 2;
+    const subIndent = isMob ? " " : "   ";
     const innerArea = Math.max(18, width - padL - padR);
     const lines = [];
     const marginL = painter.paint(" ".repeat(padL), { bg });
@@ -502,21 +515,23 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
     for (let mi = 0; mi < msgs.length; mi++) {
       const m = msgs[mi];
       if (m.role === "user") {
-        // Exact OpenCode UserMessage: ┃ agent bar + background.raised.base + padding(1,2,1,2)
+        // Exact OpenCode UserMessage: ┃ agent bar + background.raised.base
         const barCol = agentColor(session?.agent || activeAgent);
-        const uInnerW = Math.max(10, innerArea - 5); // "┃" + "  " + content + "  "
+        const uPad = isMob ? 1 : 2;
+        const uInnerW = Math.max(10, innerArea - 1 - uPad * 2);
+        const uSp = painter.paint(" ".repeat(uPad), { bg: panel });
         const uRow = (txt) =>
           emit(
             painter.paint("┃", { fg: barCol, bg: panel }) +
-              painter.paint("  ", { bg: panel }) +
+              uSp +
               fillBg(txt, uInnerW, panel, painter) +
-              painter.paint("  ", { bg: panel }),
+              uSp,
           );
-        uRow("");
+        if (!isMob) uRow("");
         for (const wl of wrapPlain(m.content || "", uInnerW)) {
           uRow(painter.paint(wl, { fg: col.text, bg: panel }));
         }
-        uRow("");
+        if (!isMob) uRow("");
         pushBlank();
       } else if (m.role === "shell") {
         const rendered = renderToolPart(
@@ -528,18 +543,18 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
       } else if (m.role === "assistant") {
         // Exact OpenCode ReasoningPart (message-parts.tsx)
         if (m.reasoning) {
-          const reasonW = Math.max(12, innerArea - 6);
+          const reasonW = Math.max(12, innerArea - subIndent.length - 3);
           if (thinkingMode === "hide") {
-            const firstLine = String(m.reasoning).replace(/\s+/g, " ").trim().slice(0, Math.max(8, reasonW - 14));
+            const firstLine = String(m.reasoning).replace(/\s+/g, " ").trim().slice(0, Math.max(8, reasonW - 10));
             emit(
-              painter.paint("   + ", { fg: col.textMuted, bg }) +
+              painter.paint(`${subIndent}+ `, { fg: col.textMuted, bg }) +
                 painter.paint("Thought", { fg: col.warning, bg }) +
                 painter.paint(`: ${firstLine}`, { fg: col.textMuted, bg, italic: true }),
             );
           } else {
-            const bar = painter.paint("   ┃ ", { fg: subtleBar, bg });
+            const bar = painter.paint(`${subIndent}┃ `, { fg: subtleBar, bg });
             emit(bar + painter.paint("Thought", { fg: col.warning, bg, dim: true }));
-            emit(bar);
+            if (!isMob) emit(bar);
             const rLines = renderMarkdown(String(m.reasoning).trim(), reasonW, col, painter.paint, {
               muted: true,
               italic: true,
@@ -577,14 +592,14 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
           }
         }
 
-        // Exact OpenCode TextPart: full Markdown + Grid Tables + Line-Numbered Syntax-Highlighted Code Blocks
+        // Exact OpenCode TextPart: full Markdown + Grid Tables/Cards + Soft-Wrapped Syntax Code Blocks
         if (m.content && String(m.content).trim()) {
-          const mdLines = renderMarkdown(String(m.content).trim(), Math.max(14, innerArea - 3), col, painter.paint, {
+          const mdLines = renderMarkdown(String(m.content).trim(), Math.max(14, innerArea - subIndent.length), col, painter.paint, {
             baseFg: col.markdownText || col.text,
             bg,
           });
           for (const ml of mdLines) {
-            emit("   " + ml);
+            emit(subIndent + ml);
           }
           pushBlank();
         }
@@ -597,9 +612,9 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
           const dur = m.durationMs ? ` · ${formatDuration(m.durationMs)}` : "";
           const tps = m.tps ? ` · ${m.tps} tok/s` : "";
           emit(
-            "   " +
+            subIndent +
               painter.paint(agLabel, { fg: agentColor(agName), bg }) +
-              painter.paint(` · ${modName}${dur}${tps}`, { fg: col.textMuted, bg }),
+              painter.paint(` · ${truncateWidth(modName, isMob ? 18 : 36)}${dur}${tps}`, { fg: col.textMuted, bg }),
           );
           pushBlank();
         }
@@ -792,15 +807,15 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
     return [...lines.slice(0, Math.max(0, height - footerLines.length)), ...footerLines].slice(0, height);
   }
 
-  // Exact OpenCode Session route (routes/session/index.tsx)
+  // Exact OpenCode Session route (routes/session/index.tsx) — Termux portrait tuned!
   function renderSession(cols, rows) {
     const col = c();
     const bg = col.background;
     const showSidebar = sidebarVisible && cols >= SIDEBAR_MIN_COLS;
     const mainW = showSidebar ? cols - SIDEBAR_WIDTH : cols;
     const headerH = showSidebar ? 0 : 1;
-    const promptW = Math.max(20, mainW - (mainW < 44 ? 2 : 4));
-    const promptLines = buildPromptLines(promptW, false);
+    const promptW = Math.max(20, mainW - (mainW < 56 ? 2 : 4));
+    const promptLines = buildPromptLines(promptW, false, rows);
     const transH = Math.max(3, rows - headerH - promptLines.length - 1);
 
     const transcript = buildTranscriptLines(mainW);
@@ -811,13 +826,14 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
     const visibleTrans = transcript.slice(startIdx, endIdx);
 
     const mainLines = [];
-    // Narrow-screen compact header (replaces sidebar on Termux portrait!)
+    // Narrow-screen compact header with mobile Sidebar Sheet hint (^Xb)
     if (!showSidebar) {
       const st = session?.stats || {};
       const tok = (st.inputTokens || 0) + (st.outputTokens || 0);
-      const right = tok > 0 ? ` ${tok.toLocaleString()} tok` : ` v${APP_VERSION}`;
-      const left = truncateWidth(` ${session?.title || "New session"}`, Math.max(8, mainW - right.length - 1));
-      const gap = Math.max(1, mainW - stringWidth(left) - right.length);
+      const tokLbl = tok > 0 ? `${tok >= 1000 ? (tok / 1000).toFixed(1) + "k" : tok} ` : "";
+      const right = mainW < 42 ? `${tokLbl}^Xb ` : `${tokLbl}· ^Xb info `;
+      const left = truncateWidth(` ${session?.title || "New session"}`, Math.max(8, mainW - stringWidth(right) - 1));
+      const gap = Math.max(1, mainW - stringWidth(left) - stringWidth(right));
       mainLines.push(
         painter.paint(left, { fg: col.text, bg: col.backgroundPanel, bold: true }) +
           painter.paint(" ".repeat(gap), { bg: col.backgroundPanel }) +
@@ -828,9 +844,15 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
     for (let i = 0; i < transH; i++) {
       mainLines.push(visibleTrans[i] ?? painter.paint(" ".repeat(mainW), { bg }));
     }
-    mainLines.push(painter.paint(" ".repeat(mainW), { bg }));
+    // Show scroll-back indicator bar above prompt when not pinned to bottom
+    if (scrollFromBottom > 0) {
+      const label = ` ↓ ${scrollFromBottom} lines below · pgdn `;
+      mainLines.push(padWidth(painter.paint(label, { fg: col.primary, bg: col.backgroundPanel }), mainW, "center", bg, painter));
+    } else {
+      mainLines.push(painter.paint(" ".repeat(mainW), { bg }));
+    }
 
-    const pLeft = mainW < 44 ? 1 : 2;
+    const pLeft = mainW < 56 ? 1 : 2;
     for (const pl of promptLines) {
       mainLines.push(padWidth(painter.paint(" ".repeat(pLeft), { bg }) + pl, mainW, "left", bg, painter));
     }
@@ -1259,7 +1281,66 @@ export async function runFullScreenTui({ store, config, auth: initialAuth, mcp, 
       saveGlobalConfig({ themeMode });
       return setToast(`Mode: ${themeMode}`, "success");
     }
+  function openSidebarSheet() {
+    const col = c();
+    const panel = col.backgroundPanel;
+    const st = session?.stats || {};
+    const tok = (st.inputTokens || 0) + (st.outputTokens || 0);
+    const mod = resolveModel(activeModel, { config, auth });
+    const pct = Math.min(100, Math.round((tok / (mod.context || 200000)) * 100));
+    const out = [
+      painter.paint("Context", { fg: col.text, bg: panel, bold: true }),
+      painter.paint(`  Tokens: ${tok.toLocaleString()} (${pct}%)`, { fg: col.textMuted, bg: panel }),
+      painter.paint(`  Turns: ${st.turns || 0}  Tools: ${st.toolCalls || 0}`, { fg: col.textMuted, bg: panel }),
+      painter.paint(`  Spent: $${(st.costUsd || 0).toFixed(4)}`, { fg: col.textMuted, bg: panel }),
+      painter.paint("", { bg: panel }),
+      painter.paint("Model", { fg: col.text, bg: panel, bold: true }),
+      painter.paint(`  ${activeModel}`, { fg: col.primary, bg: panel }),
+      painter.paint("", { bg: panel }),
+    ];
+    const mcpSt = mcp ? mcp.status() : [];
+    out.push(painter.paint("MCP Servers", { fg: col.text, bg: panel, bold: true }));
+    if (!mcpSt.length) {
+      out.push(painter.paint("  None configured", { fg: col.textMuted, bg: panel }));
+    } else {
+      for (const s of mcpSt) {
+        const dot = s.connected ? painter.paint("● ", { fg: col.success, bg: panel }) : painter.paint("○ ", { fg: s.error ? col.error : col.textMuted, bg: panel });
+        out.push(painter.paint("  ", { bg: panel }) + dot + painter.paint(s.name, { fg: col.text, bg: panel }));
+      }
+    }
+    const todos = session?.todos || [];
+    if (todos.length) {
+      out.push(painter.paint("", { bg: panel }));
+      out.push(painter.paint("Todos", { fg: col.text, bg: panel, bold: true }));
+      for (const t of todos.slice(0, 8)) {
+        const stt = t.status || "pending";
+        const fg = stt === "in_progress" ? col.warning : stt === "completed" || stt === "done" ? col.success : col.textMuted;
+        out.push(painter.paint(`  ${todoMarker(stt)} `, { fg, bg: panel }) + painter.paint(t.content || "", { fg: stt === "in_progress" ? col.warning : col.text, bg: panel }));
+      }
+    }
+    const modFiles = collectModifiedFiles();
+    if (modFiles.length) {
+      out.push(painter.paint("", { bg: panel }));
+      out.push(painter.paint("Modified Files", { fg: col.text, bg: panel, bold: true }));
+      for (const f of modFiles.slice(0, 8)) {
+        out.push(
+          painter.paint(`  ${f.file} `, { fg: col.textMuted, bg: panel }) +
+            painter.paint(`+${f.added} `, { fg: col.diffAdded, bg: panel }) +
+            painter.paint(`-${f.removed}`, { fg: col.diffRemoved, bg: panel }),
+        );
+      }
+    }
+    out.push(painter.paint("", { bg: panel }));
+    out.push(painter.paint(`Dir: ${shortDir(session?.cwd || process.cwd())}`, { fg: col.textMuted, bg: panel }));
+    out.push(painter.paint(`Runtime: Node ${process.version} (${process.arch})`, { fg: col.textMuted, bg: panel }));
+    modal = { type: "info", title: "Session Info", lines: out };
+    render();
+  }
+
     if (name === "sidebar") {
+      if ((process.stdout.columns || 80) < SIDEBAR_MIN_COLS) {
+        return openSidebarSheet();
+      }
       sidebarVisible = !sidebarVisible;
       return render();
     }

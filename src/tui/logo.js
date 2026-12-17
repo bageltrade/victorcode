@@ -99,10 +99,11 @@ function renderGlyphLine(line, fgHex, bold, bgHex, painter) {
 }
 
 // Exact responsive breakpoints from packages/tui/src/component/logo.tsx
+// Mobile-tuned: drops to compact 3-row MINI_LOGO when Termux soft keyboard shrinks rows (< 22)
 export function renderLogoLines(cols, rows, themeColors, painter) {
   const bg = themeColors.background;
-  if (rows < 12) return [];
-  if (cols < 22) {
+  if (rows < 15) return [];
+  if (cols < 22 || (cols < 54 && rows < 22)) {
     return MINI_LOGO.lines.map((l) => renderGlyphLine(l, themeColors.text, true, bg, painter));
   }
   if (cols < 54) {

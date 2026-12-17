@@ -181,8 +181,24 @@ function renderGridTable(tableLines, maxW, colors, paint, opts = {}) {
   }
   // Shrink columns proportionally only if wider than maxW
   const chrome = cols * 3 + 1;
-  const avail = Math.max(cols * 4, maxW - chrome);
+  const avail = Math.max(cols * 3, maxW - chrome);
   const sum = widths.reduce((a, b) => a + b, 0);
+  // Mobile stacked-card fallback when a grid table cannot fit comfortably on narrow Termux phones
+  if (sum > avail && (maxW < 38 || Math.floor(avail / cols) < 6)) {
+    const headers = rows[0] || [];
+    const bc = colors.border;
+    const cards = [];
+    for (let ri = 1; ri < rows.length; ri++) {
+      const r = rows[ri];
+      if (ri > 1) cards.push(paint("─".repeat(Math.min(maxW, 28)), { fg: bc }));
+      for (let c = 0; c < cols; c++) {
+        const k = paint(`${headers[c] || `Col ${c + 1}`}: `, { fg: colors.textMuted, bold: true });
+        const v = renderInlineMarkdown(r[c] || "", colors, paint, opts);
+        for (const wl of wrapAnsi(k + v, Math.max(12, maxW))) cards.push(wl);
+      }
+    }
+    return cards;
+  }
   if (sum > avail) {
     for (let c = 0; c < cols; c++) {
       widths[c] = Math.max(3, Math.floor((widths[c] / sum) * avail));
@@ -237,24 +253,39 @@ export function renderMarkdown(text, maxW, colors, paint, opts = {}) {
       paint(label, { fg: colors.textMuted, bold: true }) +
       paint("─".repeat(barLen) + "┐", { fg: fenceBc })
     );
-    const numW = Math.max(2, String(fenceBuf.length).length);
+    const numW = Math.max(width < 52 ? 1 : 2, String(fenceBuf.length).length);
+    const softWrap = width < 72;
+    const maxCodeW = Math.max(8, innerW - numW - 2);
     fenceBuf.forEach((line, idx) => {
-      const ln = paint(String(idx + 1).padStart(numW) + " ", { fg: colors.diffLineNumber || colors.textMuted, bg: panelBg });
-      const maxCodeW = Math.max(8, innerW - numW - 2);
-      const code = highlightCodeLine(truncAnsi(line, maxCodeW), fenceLang, colors, paint, {
-        bg: panelBg,
-        overrideFg: opts.muted ? colors.textMuted : null,
+      const codeChunks = [];
+      if (softWrap && visWidth(line) > maxCodeW) {
+        for (let pos = 0; pos < line.length; pos += maxCodeW) {
+          codeChunks.push(line.slice(pos, pos + maxCodeW));
+        }
+      } else {
+        codeChunks.push(line);
+      }
+      codeChunks.forEach((chunk, ci) => {
+        const lnLabel = ci === 0 ? String(idx + 1).padStart(numW) + " " : " ".repeat(numW + 1);
+        const ln = paint(lnLabel, { fg: colors.diffLineNumber || colors.textMuted, bg: panelBg });
+        const rendered = highlightCodeLine(
+          softWrap ? chunk : truncAnsi(chunk, maxCodeW),
+          fenceLang,
+          colors,
+          paint,
+          { bg: panelBg, overrideFg: opts.muted ? colors.textMuted : null },
+        );
+        const used = numW + 1 + visWidth(rendered);
+        const pad = paint(" ".repeat(Math.max(0, innerW - used - 1)), { bg: panelBg });
+        out.push(
+          paint("│", { fg: fenceBc }) +
+          paint(" ", { bg: panelBg }) +
+          ln +
+          rendered +
+          pad +
+          paint("│", { fg: fenceBc })
+        );
       });
-      const used = numW + 1 + visWidth(code);
-      const pad = " ".repeat(Math.max(0, innerW - used - 1));
-      out.push(
-        paint("│", { fg: colors.borderSubtle || colors.border }) +
-        paint(" ", { bg: panelBg }) +
-        ln +
-        code +
-        pad +
-        paint("│", { fg: colors.borderSubtle || colors.border })
-      );
     });
     out.push(paint("└" + "─".repeat(innerW) + "┘", { fg: colors.borderSubtle || colors.border }));
     fenceBuf = [];
